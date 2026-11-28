@@ -16,7 +16,15 @@ import (
 // line is added, never edited: an edited line means a published version changed its text.
 var fdaRuleSetPins = []struct{ version, sha256 string }{
 	{"1", "2284da03c650f772c431be567aa657796b1d47b86eeedecda1be1118efc3cc89"},
+	{"2", "dbb97073e9d7ebb3ccb1dbc1fc25bee9f750981b05b9d2f720f40b8cc4981b2c"},
 }
+
+// The two sentences of rule set 2 on the score and on justifiedOnly (FDAW-159), printed under the
+// levels paragraph.
+const (
+	fdaScoreSentence         = "The score is the mean, over the REQUIRED checks that passed or failed, of the share of judged components that have the element; a justified component does not count as having it."
+	fdaJustifiedOnlySentence = "`justifiedOnly` names each REQUIRED check that passes while no judged component has the element, because every one it counts is justified."
+)
 
 const fdaRuleListPath = "../../docs/fda-checker-rules.md"
 
@@ -82,6 +90,8 @@ func ruleListMarkdown(p Profile) string {
 	}
 	b.WriteString("\n- A `DOCUMENT` check passes or fails on the document. A `COMPONENT` check passes when it judges at least one component and every component it judges has what the check asks for or, where the check takes one, a justification. With no component to judge it fails, at `0/0`: every `COMPONENT` check of a document without components, and the two support checks, with the note `no supportable component`, when they judge none of the components there are.\n")
 	b.WriteString("- Level `REQUIRED`: a failing check makes the verdict `NOT_READY`, whatever the other checks say; with none failing, a check that could not be evaluated (`ERROR`) makes it `UNKNOWN`; with neither, the verdict is `READY`. Level `INFO`: reported, never changes the verdict.\n")
+	b.WriteString("- " + fdaScoreSentence + "\n")
+	b.WriteString("- " + fdaJustifiedOnlySentence + "\n")
 	b.WriteString("- A component is every component of the document except the described one: CycloneDX every entry of `components[]`, nested ones included, but not `metadata.component` nor the components nested in it; SPDX every package the document does not describe. With `--skip-files`, file components (CycloneDX type `file`; SPDX 2.3 `primaryPackagePurpose` `FILE`) are left out of every `COMPONENT` check as well, and the report says so in `options.skipFiles`.\n")
 	b.WriteString("- A name, version, author, producer, identifier, hash algorithm or hash value counts as missing when, blanks around it ignored, it is empty or is exactly `NOASSERTION` or `NONE`, in upper case.\n")
 	b.WriteString("- The level-of-support values, the reason codes, the value `true` of `reliza:support:selfComponent`, the component types and the property names are matched exactly: no trimming, no case folding.\n")

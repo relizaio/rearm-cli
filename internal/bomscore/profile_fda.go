@@ -5,7 +5,7 @@ const noteVulnerabilities = "delivered as VDR/VEX with the submission, not in th
 // FDARuleSetVersion names the published rule list of the fda profile, docs/fda-checker-rules.md.
 // Raise it by one in the change that alters that list in any way (TestFDARuleSetPinned), and in a
 // change that makes an fda check decide differently on some document while the list reads the same.
-const FDARuleSetVersion = "1"
+const FDARuleSetVersion = "2"
 
 // profileFDA: FDA premarket cybersecurity guidance (issued 2026-02-03), section V.A.4(b): the eight
 // baseline attributes of the NTIA Framing document, 2nd edition (October 2021), section 2.2, plus
