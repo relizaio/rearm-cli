@@ -33,9 +33,9 @@
         "date": "2026-02-03",
         "url": "https://www.fda.gov/media/119933/download"
       },
-      "ruleSetVersion": "1",
+      "ruleSetVersion": "2",
       "verdict": "NOT_READY",
-      "score": 98,
+      "score": 94,
       "summary": {
         "pass": 9,
         "fail": 1,

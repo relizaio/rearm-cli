@@ -36,6 +36,7 @@ var justifiedReasons = map[string]bool{
 	"SUPPLIER_PUBLISHES_NO_DATE":     true,
 	"DISTRIBUTION_PUBLISHES_NO_HASH": true,
 	"VENDORED_SOURCE_NO_HASH":        true,
+	"PUBLISHED_HASH_NOT_CAPTURED":    true,
 	"OTHER":                          true,
 }
 

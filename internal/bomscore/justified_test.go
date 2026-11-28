@@ -20,7 +20,7 @@ var justifiedCheckIDs = map[string]bool{componentHashID: true, endOfSupportID: t
 
 var allJustifiedReasons = []string{
 	"NO_COMMITTED_END_OF_SUPPORT", "COMMUNITY_PROJECT", "SUPPLIER_PUBLISHES_NO_DATE",
-	"DISTRIBUTION_PUBLISHES_NO_HASH", "VENDORED_SOURCE_NO_HASH", "OTHER",
+	"DISTRIBUTION_PUBLISHES_NO_HASH", "VENDORED_SOURCE_NO_HASH", "PUBLISHED_HASH_NOT_CAPTURED", "OTHER",
 }
 
 // gammaWithout returns full.cdx.json with gamma's hash and end-of-support date removed (as asked).
@@ -59,8 +59,8 @@ func TestJustifiedFixture(t *testing.T) {
 		t.Errorf("end-of-support failing %v, want [%s]", eos.Failing, deltaPurl)
 	}
 	p := profileOf(t, r, ProfileFDA)
-	if p.Verdict != VerdictNotReady || p.Score == nil || *p.Score != 98 {
-		t.Errorf("verdict %s score %v, want NOT_READY 98", p.Verdict, p.Score)
+	if p.Verdict != VerdictNotReady || p.Score == nil || *p.Score != 94 {
+		t.Errorf("verdict %s score %v, want NOT_READY 94", p.Verdict, p.Score)
 	}
 }
 
@@ -92,7 +92,8 @@ func TestJustifiedMutations(t *testing.T) {
 		}
 	}
 
-	for _, value := range []string{"OTHER ", "other", "Other", "", "NONE", " OTHER"} {
+	for _, value := range []string{"OTHER ", "other", "Other", "", "NONE", " OTHER",
+		"PUBLISHED_HASH_NOT_CAPTURED ", " PUBLISHED_HASH_NOT_CAPTURED", "published_hash_not_captured", "Published_Hash_Not_Captured"} {
 		for _, row := range []struct{ check, prop string }{
 			{componentHashID, propJustifiedHash}, {endOfSupportID, propJustifiedEndOfSupport},
 		} {
@@ -117,7 +118,7 @@ func TestJustifiedMutations(t *testing.T) {
 		assertJustified(t, checkOf(t, r, endOfSupportID), StatusFail, 3, 0, 4)
 	})
 
-	t.Run("both missing, both justified: READY 100", func(t *testing.T) {
+	t.Run("both missing, both justified: READY, 95 (a justified component is not present)", func(t *testing.T) {
 		m, g := gammaWithout(t, true, true)
 		setProperty(g, propJustifiedHash, "DISTRIBUTION_PUBLISHES_NO_HASH")
 		setProperty(g, propJustifiedEndOfSupport, "SUPPLIER_PUBLISHES_NO_DATE")
@@ -125,8 +126,8 @@ func TestJustifiedMutations(t *testing.T) {
 		assertJustified(t, checkOf(t, r, componentHashID), StatusPass, 3, 1, 4)
 		assertJustified(t, checkOf(t, r, endOfSupportID), StatusPass, 3, 1, 4)
 		p := profileOf(t, r, ProfileFDA)
-		if p.Verdict != VerdictReady || p.Score == nil || *p.Score != 100 {
-			t.Errorf("verdict %s score %v, want READY 100", p.Verdict, p.Score)
+		if p.Verdict != VerdictReady || p.Score == nil || *p.Score != 95 {
+			t.Errorf("verdict %s score %v, want READY 95", p.Verdict, p.Score)
 		}
 	})
 
@@ -230,7 +231,7 @@ func TestJustifiedJSONShape(t *testing.T) {
 func TestJustifiedText(t *testing.T) {
 	text := scoreOK(t, readFixture(t, "full.justified.cdx.json"), ProfileFDA).Text()
 	want := []string{
-		"fda  FDA Premarket SBOM (2026)  NOT_READY  score 98",
+		"fda  FDA Premarket SBOM (2026)  NOT_READY  score 94",
 		"  PASS (1 justified)  Component Hash  4/5  (V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash)",
 		"  FAIL (1 justified)  End-of-support date  3/5  (V.A.4(b))",
 		"        missing in: " + deltaPurl,
@@ -272,8 +273,8 @@ func TestJustifiedScoreAndEvaluate(t *testing.T) {
 		rows []CheckResult
 		want int
 	}{
-		{"3 passed 1 justified of 5 is 4/5", []CheckResult{req(StatusFail, 3, 1, 5)}, 80},
-		{"0 passed 5 justified of 5 is 1", []CheckResult{req(StatusPass, 0, 5, 5)}, 100},
+		{"3 passed 1 justified of 5 is 3/5", []CheckResult{req(StatusFail, 3, 1, 5)}, 60},
+		{"0 passed 5 justified of 5 is 0", []CheckResult{req(StatusPass, 0, 5, 5)}, 0},
 		{"0/0 counts as 0", []CheckResult{full, req(StatusFail, 0, 0, 0)}, 50},
 		{"a justified INFO or NOT_ASSESSED check is not counted", []CheckResult{
 			full, {Level: LevelInfo, Status: StatusFail, Justified: 5, Total: 5},
