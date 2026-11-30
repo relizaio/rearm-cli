@@ -94,6 +94,9 @@ func compactTask(t map[string]interface{}, assignment map[string]interface{}) st
 	status := str(t["status"])
 	role := str(t["role"])
 	first := fmt.Sprintf("%s %s, role %s", key, words(status), orElse(role, "none"))
+	if passed := liveSkipRoles(t); len(passed) > 0 {
+		first += ", passed over: " + strings.Join(passed, ", ")
+	}
 	if assignment != nil && str(assignment["promptVersion"]) != "" {
 		first += ", prompt " + str(assignment["promptVersion"])
 	}
@@ -112,6 +115,9 @@ func compactTask(t map[string]interface{}, assignment map[string]interface{}) st
 	lines := []string{first}
 	if inv := investigationLine(t); inv != "" {
 		lines = append(lines, inv)
+	}
+	if carried := compactCarriedLine(t); carried != "" {
+		lines = append(lines, carried)
 	}
 	held, _ := t["assignment"].(map[string]interface{})
 	switch status {
@@ -177,8 +183,8 @@ func jsonLine(v interface{}) string {
 func compactCommands() []*cobra.Command {
 	return []*cobra.Command{
 		agentTaskRegisterCmd, agentTaskAssignCmd, agentTaskSignoffCmd, agentTaskReturnCmd, agentTaskAuthorizeCmd,
-		agentTaskHoldCmd, agentTaskLiftholdCmd, agentTaskEscalateCmd, agentTaskRequireReviewCmd, agentTaskOrderCmd,
-		agentTaskWorkLevelCmd, agentTaskSplitCmd, agentTaskCompleteCmd, agentTaskCancelCmd, agentTaskReopenCmd,
+		agentTaskHoldCmd, agentTaskLiftholdCmd, agentTaskEscalateCmd, agentTaskConfirmAnswerCmd, agentTaskRequireReviewCmd,
+		agentTaskOrderCmd, agentTaskWorkLevelCmd, agentTaskSplitCmd, agentTaskCompleteCmd, agentTaskCancelCmd, agentTaskReopenCmd,
 		agentTaskBindrefCmd, agentTaskLinkprCmd, agentTaskSetGroupCmd, agentTaskTagCmd, agentDocPublishCmd,
 		agentTaskSupersedeCmd, agentTaskUnlinkCmd, agentTaskWithdrawCmd, agentTaskCommissionCmd,
 	}
