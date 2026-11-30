@@ -58,13 +58,20 @@ type Options struct {
 }
 
 type ProfileReport struct {
-	Key     ProfileKey    `json:"key"`
-	Title   string        `json:"title"`
-	Source  Source        `json:"source"`
-	Verdict Verdict       `json:"verdict"`
-	Score   *int          `json:"score"`
-	Summary Summary       `json:"summary"`
-	Checks  []CheckResult `json:"checks"`
+	Key    ProfileKey `json:"key"`
+	Title  string     `json:"title"`
+	Source Source     `json:"source"`
+	// RuleSetVersion: the profile's published rule list; omitted for a profile without one, so
+	// those reports are unchanged (reportVersion stays 1: additive).
+	RuleSetVersion string  `json:"ruleSetVersion,omitempty"`
+	Verdict        Verdict `json:"verdict"`
+	Score          *int    `json:"score"`
+	// JustifiedOnly: the ids of the REQUIRED checks that pass while no judged component has the
+	// element, every one counted being justified (status PASS, Passed 0, Justified > 0), in report
+	// order; omitted when there is none (reportVersion stays 1: additive).
+	JustifiedOnly []string      `json:"justifiedOnly,omitempty"`
+	Summary       Summary       `json:"summary"`
+	Checks        []CheckResult `json:"checks"`
 }
 
 // Summary counts the checks of both levels by status.
@@ -158,7 +165,7 @@ func Score(input []byte, profileKeys []string, engineVersion string, opts Option
 }
 
 func scoreProfile(p Profile, d *Doc) (ProfileReport, []CheckError) {
-	pr := ProfileReport{Key: p.Key, Title: p.Title, Source: p.Source, Checks: []CheckResult{}}
+	pr := ProfileReport{Key: p.Key, Title: p.Title, Source: p.Source, RuleSetVersion: p.RuleSetVersion, Checks: []CheckResult{}}
 	var errs []CheckError
 	for _, c := range p.Checks {
 		res, cerr := evaluate(c, d)
@@ -179,11 +186,26 @@ func scoreProfile(p Profile, d *Doc) (ProfileReport, []CheckError) {
 	}
 	pr.Verdict = verdictOf(pr.Checks)
 	pr.Score = scoreOf(pr.Checks)
+	pr.JustifiedOnly = justifiedOnlyOf(pr.Checks)
 	return pr, errs
 }
 
+// justifiedOnlyOf: the ids of the REQUIRED checks with status PASS, no component passed and at
+// least one justified, in the order given; nil when there is none.
+func justifiedOnlyOf(results []CheckResult) []string {
+	var ids []string
+	for _, r := range results {
+		if r.Level == LevelRequired && r.Status == StatusPass && r.Passed == 0 && r.Justified > 0 {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
 // scoreOf: over the REQUIRED checks with status PASS or FAIL, the mean of passed/total (0 when
-// total is 0), times 100, rounded down; nil when there is no such check. Computed exactly.
+// total is 0), times 100, rounded down; nil when there is no such check. Computed exactly. A
+// justified component is lawful (its check can still PASS) but does not have the element, so it
+// does not count as passed: 100 never rests on justifications (FDAW-159).
 func scoreOf(results []CheckResult) *int {
 	sum := new(big.Rat)
 	count := 0
@@ -242,7 +264,8 @@ func (r Report) Text() string {
 			score = strconv.Itoa(*p.Score)
 		}
 		fmt.Fprintf(&b, "%s  %s  %s  score %s\n", p.Key, p.Title, p.Verdict, score)
-		writeFailedChecks(&b, p.Checks)
+		writeJustifiedOnly(&b, p)
+		writeReportedChecks(&b, p.Checks)
 		var required, pass, fail, errs int
 		for _, c := range p.Checks {
 			if c.Level != LevelRequired {
@@ -266,9 +289,27 @@ func (r Report) Text() string {
 			b.WriteString("\n")
 		}
 		b.WriteString("structure  BOM structure (informational, never changes a verdict)\n")
-		writeFailedChecks(&b, r.Structure.Checks)
+		writeReportedChecks(&b, r.Structure.Checks)
 	}
 	return b.String()
+}
+
+// writeJustifiedOnly prints the profile's justifiedOnly checks on one line, nothing when there is
+// none: "  rests on justifications only: <id> (0 of <total> present, <j> justified), ...".
+func writeJustifiedOnly(b *strings.Builder, p ProfileReport) {
+	if len(p.JustifiedOnly) == 0 {
+		return
+	}
+	byID := map[string]CheckResult{}
+	for _, c := range p.Checks {
+		byID[c.ID] = c
+	}
+	parts := make([]string, 0, len(p.JustifiedOnly))
+	for _, id := range p.JustifiedOnly {
+		c := byID[id]
+		parts = append(parts, fmt.Sprintf("%s (%d of %d present, %d justified)", id, c.Passed, c.Total, c.Justified))
+	}
+	fmt.Fprintf(b, "  rests on justifications only: %s\n", strings.Join(parts, ", "))
 }
 
 func hasFailed(checks []CheckResult) bool {
@@ -280,15 +321,23 @@ func hasFailed(checks []CheckResult) bool {
 	return false
 }
 
-func writeFailedChecks(b *strings.Builder, checks []CheckResult) {
+// writeReportedChecks prints the failed and errored checks, and every check that counted justified
+// components whatever its status, as "PASS (N justified)" or "FAIL (N justified)". A remedy is
+// printed for a failed or errored check only.
+func writeReportedChecks(b *strings.Builder, checks []CheckResult) {
 	for _, c := range checks {
-		if c.Status != StatusFail && c.Status != StatusError {
+		failed := c.Status == StatusFail || c.Status == StatusError
+		if !failed && c.Justified == 0 {
 			continue
 		}
+		status := string(c.Status)
+		if c.Justified > 0 {
+			status = fmt.Sprintf("%s (%d justified)", c.Status, c.Justified)
+		}
 		if c.Scope == ScopeComponent {
-			fmt.Fprintf(b, "  %-4s  %s  %d/%d  (%s)\n", c.Status, c.Title, c.Passed, c.Total, c.Ref)
+			fmt.Fprintf(b, "  %-4s  %s  %d/%d  (%s)\n", status, c.Title, c.Passed, c.Total, c.Ref)
 		} else {
-			fmt.Fprintf(b, "  %-4s  %s  (%s)\n", c.Status, c.Title, c.Ref)
+			fmt.Fprintf(b, "  %-4s  %s  (%s)\n", status, c.Title, c.Ref)
 		}
 		if c.ComponentsSkipped > 0 {
 			fmt.Fprintf(b, "        skipped %d components of type %s (not software packages)\n",
@@ -305,7 +354,7 @@ func writeFailedChecks(b *strings.Builder, checks []CheckResult) {
 			}
 			fmt.Fprintf(b, "        missing in: %s\n", missing)
 		}
-		if c.Remedy != "" {
+		if failed && c.Remedy != "" {
 			fmt.Fprintf(b, "        remedy: %s\n", c.Remedy)
 		}
 		if c.Note != "" {
