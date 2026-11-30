@@ -43,7 +43,7 @@ In API-key mode the CLI keeps the exchanged access token in `~/.rearm.env.tokens
 8. [Add Outbound Deliverables to Release](#8-use-case-add-outbound-deliverables-to-release)
 9. [xBOM Utilities](docs/bomutils.md)
     1. [Fix incorrect OCI purl generated via cdxgen](docs/bomutils.md#91-fix-incorrect-oci-purl-generated-via-cdxgen)
-    2. [BOM supplier enrichment with BEAR](docs/bomutils.md#92-bom-supplier-enrichment-with-bear)
+    2. [BOM Enrichment with BEAR](docs/bomutils.md#92-bom-enrichment-with-bear)
     3. [Convert SPDX to CycloneDX](docs/bomutils.md#93-convert-spdx-to-cyclonedx)
     4. [Merge Multiple BOMs](docs/bomutils.md#94-merge-multiple-boms)
     5. [Score an SBOM against CISA, NTIA and FDA minimum elements](docs/bomutils.md#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)
@@ -51,6 +51,10 @@ In API-key mode the CLI keeps the exchanged access token in `~/.rearm.env.tokens
 11. [Transparency Exchange API (TEA) Commands](docs/tea.md)
     1. [Transparency Exchange API (TEA) Discovery](docs/tea.md#111-transparency-exchange-api-tea-discovery)
     2. [Complete TEA Flow - Product and Component Details](docs/tea.md#112-complete-tea-flow---product-and-component-details)
+    3. [Authentication](docs/tea.md#113-authentication)
+    4. [Exit codes](docs/tea.md#114-exit-codes)
+    5. [Changes from earlier versions](docs/tea.md#115-changes-from-earlier-versions)
+    6. [Machine mode](docs/tea.md#116-machine-mode)
 12. [Oolong TEA Server Content Management Commands](docs/oolong.md)
     1. [Add Product](docs/oolong.md#121-add-product)
     2. [Add Component](docs/oolong.md#122-add-component)
@@ -1256,7 +1260,7 @@ rearm pullrequest upsert \
 
 Base Command: `addreleases`
 
-Creates several releases on ReARM in a single **all-or-nothing** call. If any release in the batch fails (validation, authorization, duplicate version, etc.), none are persisted. Actions that rules fire when a release is saved (integration triggers, external validations, emails, pull request comments, VDR snapshots) and the pull request check run are sent as each release is saved and are not recalled when a later release of the batch is refused. This is the batch counterpart to `addrelease` (Use Case 2).
+Creates several releases on ReARM in a single **all-or-nothing** call. If any release in the batch fails (validation, authorization, duplicate version, etc.), none are persisted. Actions that rules fire when a release is saved (integration triggers, external validations, emails, pull request comments, VDR snapshots) and the pull request check run are sent as each release is saved and are not recalled when a later release of the batch is refused. This is the batch counterpart to `addrelease` (Use Case 2). The all-or-nothing promise covers the release records (releases and the components and branches the batch creates): files already uploaded for the batch and the source code entries and VCS repository registered for it are kept when a batch fails, and a repeated batch reuses them.
 
 The key difference from calling `addrelease` once per component is **auto-integration behavior**. When several component releases in one batch are dependencies of the same product Feature Set (with auto-integrate enabled), the backend fires product auto-integration only **once per affected Feature Set for the whole batch** (deduplicated) — producing a single Product release that references every component release — instead of one Product release per component release. Use this when a CI run builds several component releases at once and you want a single product auto-integrate rather than one per component version.
 
