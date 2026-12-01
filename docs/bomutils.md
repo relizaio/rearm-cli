@@ -9,6 +9,7 @@ Base Command: `bomutils`
    - [Enrich Supplier Only](#921-enrich-supplier-only)
    - [Enrich License Only](#922-enrich-license-only)
    - [Enrich Both Supplier and License](#923-enrich-both-supplier-and-license)
+   - [Passing the BEAR API key in the environment](#passing-the-bear-api-key-in-the-environment)
 3. [Convert SPDX to CycloneDX](#93-convert-spdx-to-cyclonedx)
 4. [Merge Multiple BOMs](#94-merge-multiple-boms)
 5. [Score an SBOM against CISA, NTIA and FDA minimum elements](#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)
@@ -108,12 +109,40 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
 
 ### Flags
 
-- **--bearUri** - URI of BEAR service to use, defaults to https://beardemo.rearmhq.com
-- **--bearApiKey** - API Key for BEAR service authentication
+- **--bearUri** - URI of the BEAR service to use, required: there is no default. An absolute http or https URI with a host. Can also be set in `REARM_BEARURI`
+- **--bearApiKey** - API Key for BEAR service authentication. Can also be set in the environment variable `REARM_BEARAPIKEY`, see below
 - **--skipPattern** - Skip components whose purl contains this pattern (can be specified multiple times, only for `enrich` command)
 - **--infile (-f)** - input cyclonedx sbom json file (optional - reads from stdin when not specified)
 - **--outfile (-o)** - output file path to write bom json (optional - writes to stdout when not specified)
 - **--debug (-d)** - set to "true" to print enrichment statistics
+
+The BEAR URI is required. A run without one, from the flag, from `REARM_BEARURI` (an empty variable counts as not set) or from the configuration file, is refused before the BOM is read and before anything is sent: exit code 2 and one line on stderr. A value that is not an absolute http or https URI with a host is refused the same way. Breaking change: earlier versions used the public demo instance https://beardemo.rearmhq.com when no URI was given. A caller who relied on that now passes `--bearUri https://beardemo.rearmhq.com` or sets `REARM_BEARURI=https://beardemo.rearmhq.com`.
+
+### Passing the BEAR API key in the environment
+
+The three commands `enrich`, `enrichsupplier` and `enrichlicense` read the BEAR API key from the environment variable `REARM_BEARAPIKEY` when `--bearApiKey` is not given. This is the way to pass the key without putting it on the command line.
+
+Why: a command line can be read by other processes and users of the machine through the process list, and it stays in the shell history and in CI logs. Take the value from a CI secret or a secret manager rather than typing it in front of the command, which would put it in the shell history again.
+
+What it does not do: the environment of a running process can be read by the same user and by root. The variable takes the key out of the process list; it is not a secret store.
+
+The rules:
+
+- The name is exact and in upper case: `REARM_BEARAPIKEY`.
+- An empty variable counts as not set.
+- The flag wins when both are given, also an empty one: `--bearApiKey=` sends no key.
+
+Where the key goes: to the BEAR URI of the run. There is no default instance: a run without a URI is refused before anything is sent, so a key cannot go to an instance nobody named. The URI can come from `--bearUri`, from `REARM_BEARURI` or from the configuration file; the first line of the output, `Using BEAR at <uri>`, names it. Set both variables for the run that needs them rather than in a shell profile.
+
+```bash
+docker run --rm -e REARM_BEARAPIKEY registry.relizahub.com/library/rearm-cli    \
+    bomutils enrich \
+    --bearUri https://mybear.com \
+    -f input-bom.json \
+    -o output-bom.json
+```
+
+`-e REARM_BEARAPIKEY` without a value makes docker take the variable from the calling environment, so the key is not on the docker command line either.
 
 ## 9.3 Convert SPDX to CycloneDX
 
@@ -208,7 +237,11 @@ To score the merged SBOM of a release or product release held in ReARM, use `rea
 |---|---|---|---|
 | `cisa-2026` | CISA et al., "2026 Minimum Elements for a Software Bill of Materials (SBOM)", https://www.cisa.gov/sites/default/files/2026-07/2026_cisa_sbom_minimum_elements_508c.pdf | version 2.1, 2026-07-29 | the 17 data fields of Table 1 (REQUIRED); the six practices (Accommodation of Updates to SBOM Data, Coverage, Distribution and Delivery, Explicitly Identifying Unknown Information, Frequency, Machine-Processable Data) as INFO checks, always not assessed: one file cannot show a practice |
 | `ntia-2021` | NTIA, "The Minimum Elements For a Software Bill of Materials (SBOM)", https://www.ntia.gov/files/ntia/publications/sbom_minimum_elements_report.pdf | 2021-07-12 | the seven fields of the Data Fields table |
-| `fda` | FDA, "Cybersecurity in Medical Devices: Quality Management System Considerations and Content of Premarket Submissions", section V.A.4(b), https://www.fda.gov/media/119933/download | 2026-02-03 | the eight baseline attributes of NTIA "Framing Software Component Transparency", 2nd edition (2021-10-21), section 2.2, which the guidance cites (the seven July 2021 fields plus Component Hash); the software level of support and the end-of-support date of each component; known vulnerabilities as an INFO check (delivered as VDR/VEX with the submission, not in the SBOM) |
+| `fda` | FDA, "Cybersecurity in Medical Devices: Quality Management System Considerations and Content of Premarket Submissions", section V.A.4(b), https://www.fda.gov/media/119933/download | 2026-02-03 | the eight baseline attributes of NTIA "Framing Software Component Transparency", 2nd edition (2021-10-21), section 2.2, which the guidance cites (the seven July 2021 fields plus Component Hash); the software level of support and the end-of-support date of each component; known vulnerabilities as an INFO check (delivered as VDR/VEX with the submission, not in the SBOM); a recorded justification counts for the hash and the end-of-support date |
+
+For the `fda` profile a JSON report names its rule set in `profiles[].ruleSetVersion`: the number of the rule list [docs/fda-checker-rules.md](fda-checker-rules.md) the engine ran; the other profiles carry no such key.
+
+For the `fda` profile the rule list [docs/fda-checker-rules.md](fda-checker-rules.md) is the authority: where this section and the list differ, the list is right and this section is corrected.
 
 What the checks read, in short:
 - **SBOM author**: CycloneDX `metadata.authors[].name` or `metadata.manufacturer.name` (the organization that created the BOM). The deprecated `metadata.manufacture` names the maker of the described component, not the BOM's author, and does not count, nor does `metadata.supplier`. SPDX: a `Person:` or `Organization:` creator.
@@ -237,13 +270,23 @@ Not supported: SPDX RDF/XML, SPDX 3.x, CycloneDX 2.0 and newer, CycloneDX protob
 
 ### Verdict and score
 
-- A check is `PASS` when every component (or the document) has the field, else `FAIL`; a component check on a BOM without components fails. `NOT_ASSESSED` is for INFO checks only; `ERROR` is a check that failed to evaluate (printed to stderr and listed under `errors`).
+- A check is `PASS` when every component (or the document) has the field or, under the two fda checks below, carries a recognised justification, else `FAIL`; a component check on a BOM without components fails. `NOT_ASSESSED` is for INFO checks only; `ERROR` is a check that failed to evaluate (printed to stderr and listed under `errors`).
 - Verdict: `NOT_READY` when a REQUIRED check fails; otherwise `UNKNOWN` when a REQUIRED check is in `ERROR`; otherwise `READY`. INFO checks never change a verdict.
 - Score: over the REQUIRED checks that pass or fail, the mean of `passed / total` per check, times 100, rounded down, so 100 means every counted check passed in full. One missing hash in 5000 components costs a fraction of one check, not the whole check.
 - The `structure` block (CycloneDX only) holds three INFO checks, `structure.purl-valid`, `structure.refs-resolve` and `structure.no-orphans`; they never change a verdict or a score.
 - `input.components` is the number of components scored, the `total` of every component check except the two fda support checks below; with `--skip-files`, `input.componentsSkipped` is the number left out.
 - `fda.component.support-level` and `fda.component.end-of-support` judge software packages only: they skip CycloneDX components of type `file`, `cryptographic-asset`, `data`, `machine-learning-model` and `device`; a component without a type is judged. In SPDX the level of support is not representable, so `fda.component.support-level` counts every package and skips none; `fda.component.end-of-support` skips SPDX 2.3 packages with `primaryPackagePurpose` `FILE` or `DEVICE` (in SPDX 2.2 it is not representable either). A check that skipped components reports `componentsSkipped` and `skippedTypes`, and the text output prints `skipped N components of type ... (not software packages)` under it. With `--skip-files` the file components are already left out before these checks. Every other check judges these components as before.
-- The two fda support checks also do not judge a component ReARM marked as the subject's own: the property `reliza:support:selfComponent` with the literal value `true` (exact: no other spelling, case or padding counts), which ReARM writes on the organization's own release or artifact listed in an export (a product's component releases, the release's own uploaded root). The backend's coverage gauge and bulk attestation leave the same entries out. Such a component is neither passed nor failing; the check reports `selfComponentsSkipped`, and the text output prints `skipped N of the subject's own components (reliza:support:selfComponent)` under a failed check. A self component of a skipped type is counted once, as self. A document whose every component is self or of a skipped type fails both checks at 0/0 with the note `no supportable component`. Every other check judges the component as before. SPDX has no such marker.
+- The two fda support checks also do not judge a component ReARM marked as the subject's own: the property `reliza:support:selfComponent` with the literal value `true` (exact: no other spelling, case or padding counts), which ReARM writes on the organization's own release or artifact listed in an export (a product's component releases, the release's own uploaded root). The backend's coverage gauge and bulk attestation leave the same entries out. Such a component is neither passed nor failing; the check reports `selfComponentsSkipped`, and the text output prints `skipped N of the subject's own components (reliza:support:selfComponent)` under a check the text output prints (a failed check, or one that counted justified components). A self component of a skipped type is counted once, as self. A document whose every component is self or of a skipped type fails both checks at 0/0 with the note `no supportable component`. Every other check judges the component as before. SPDX has no such marker.
+- **Justified unknowns** (`fda` only). FDA's guidance asks for "a justification for why the information cannot be included" (V.A.4(b)), so two checks accept one: `fda.baseline.component-hash` reads the component property `reliza:support:justifiedUnknown:hash` and `fda.component.end-of-support` reads `reliza:support:justifiedUnknown:endOfSupport`. A component without the field whose property is one of the reason codes `NO_COMMITTED_END_OF_SUPPORT`, `COMMUNITY_PROJECT`, `SUPPLIER_PUBLISHES_NO_DATE`, `DISTRIBUTION_PUBLISHES_NO_HASH`, `VENDORED_SOURCE_NO_HASH`, `PUBLISHED_HASH_NOT_CAPTURED` (the registry publishes a hash and the build SBOM did not record it) or `OTHER` counts as justified: it is not in `failing`, and the check counts it in `justified` beside `passed` and `total`. The match is exact (no other spelling, case or padding counts; an unrecognised value is missing) and any of the seven counts on either property. A component that has the field passes, whatever the property says. The check passes when `passed + justified` equals `total`. The score is the mean, over the REQUIRED checks that passed or failed, of the share of judged components that have the element; a justified component does not count as having it. `justifiedOnly` names each REQUIRED check that passes while no judged component has the element, because every one it counts is justified: the JSON report carries the list after `score` (omitted when empty), and the text output prints it under the profile line, as `rests on justifications only: fda.baseline.component-hash (0 of 6 present, 6 justified)`. The verdict is unchanged: a justified gap is lawful, so such a check passes. The text output prints a check that counted justified components whatever its status, with the status `PASS (N justified)` or `FAIL (N justified)`:
+
+  ```
+    PASS (3 justified)  Component Hash  472/475  (V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash)
+    FAIL (1 justified)  End-of-support date  3/5  (V.A.4(b))
+          missing in: pkg:golang/example.com/delta@v0.4.2
+          remedy: assess support for the component in ReARM and export with support metadata
+  ```
+
+  The skip rules above come first: a skipped or self component is skipped whether or not it carries the property. `cisa-2026` and `ntia-2021` ignore both properties (a declared unknown counts as missing there). SPDX has no carrier for them, so SPDX input never justifies. ReARM writes the properties into its exports and strips any copy an uploaded SBOM carries.
 
 ### How results differ from sbomqs
 
@@ -301,7 +344,7 @@ cisa-2026  CISA Minimum Elements for an SBOM (2026)  NOT_READY  score 99
   17 required: 16 pass, 1 fail, 0 error; 6 not assessed
 ```
 
-With `--format json` the report is versioned (`reportVersion` 1) and deterministic: the same input, profiles, options and CLI version give the same bytes. After `input` (whose `components` is the scored count, `componentsSkipped` the number `--skip-files` left out, and `signature` the root signature: `present`, `wellFormed`, `algorithm`, `keyId`, `verification`, `detail`) comes `options`, `{"skipFiles": false}` or `true`, plus `signatureKey` with the key path when one was given. Each check carries its id, title, level, scope, status, `passed` and `total`, up to 20 failing components (`failingTruncated` says there are more), the reference into its source document, a remedy and a note, and, when the check skipped components, `componentsSkipped` and `skippedTypes`, and `selfComponentsSkipped` when it skipped the subject's own components.
+With `--format json` the report is versioned (`reportVersion` 1) and deterministic: the same input, profiles, options and CLI version give the same bytes. After `input` (whose `components` is the scored count, `componentsSkipped` the number `--skip-files` left out, and `signature` the root signature: `present`, `wellFormed`, `algorithm`, `keyId`, `verification`, `detail`) comes `options`, `{"skipFiles": false}` or `true`, plus `signatureKey` with the key path when one was given. Each check carries its id, title, level, scope, status, `passed` and `total`, `justified` when the check counted justified components (fda only), up to 20 failing components (`failingTruncated` says there are more), the reference into its source document, a remedy and a note, and, when the check skipped components, `componentsSkipped` and `skippedTypes`, and `selfComponentsSkipped` when it skipped the subject's own components.
 
 ## 9.6 Verify an SBOM signature
 
