@@ -150,7 +150,7 @@ Flags stand for:
 - **-i** - flag for component api id (required).
 - **-k** - flag for component api key (required).
 - **-b** - flag to denote branch (required). If the branch is not recorded yet, ReARM will attempt to create it.
-- **component** - flag to denote component uuid (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used.
+- **component** - flag to denote component uuid or name (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used. A name must be unique among the active components and products of the organization. With `--createcomponent`, a name no component carries yet creates the component under that name. With `--vcsuri`, a name must be the name of a component of that repository.
 - **--pin** - flag to denote branch pin (optional for existing branches, required for new branches). If supplied for an existing branch and pin is different from current, it will override current pin.
 - **--vcsuri** - flag to denote vcs uri (optional). This flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
 - **--vcstype** - flag to denote vcs type (optional). Supported values: git, svn, mercurial. As with vcsuri, this flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
@@ -168,10 +168,10 @@ Flags stand for:
 - **--rebuild** - boolean flag to opt in to reusing an existing version assignment for this commit on this branch (optional). Default is false. Without this flag, getversion fails when a version was already minted for this `(component, branch, commit)` tuple — guards CI against two events on the same head (e.g. `push` and `pull_request`) racing into separate releases. With `--rebuild`, the existing version is returned, so an intentional re-issue of an artifact for the same commit stays idempotent. No effect when `--commit` is not supplied (manual mints, marketing-version requests).
 - **--repo-path** - Repository path for monorepo components (optional).
 - **--action** - Bump action name: bump | bumppatch | bumpminor | bumpmajor | bumpdate (optional).
-- **--createcomponent** - flag to create component if it doesn't exist (optional). **Requires organization-wide read-write API key.** When set, if the component identified by `--vcsuri` (and optionally `--repo-path`) doesn't exist, it will be automatically created.
+- **--createcomponent** - flag to create component if it doesn't exist (optional). Looked up by `--component` when that is a name, otherwise by `--vcsuri` (and optionally `--repo-path`). Needs `--vcsuri` and a key that may create components. **Requires organization-wide read-write API key.** When set and the component doesn't exist, it will be automatically created.
 - **--createcomponent-version-schema** - version schema for the new component (optional). Only used with `--createcomponent`. Supported values: semver, calver_reliza, calver_ubuntu, calver_yy_mm, calver_yyyy_mm, calver_yy_0m, calver_yyyy_0m, custom based on options in Reliza Versioning (see [here](https://github.com/relizaio/versioning?tab=readme-ov-file#25-known-version-elements)). **Requires organization-wide read-write API key.**
 - **--createcomponent-branch-version-schema** - feature branch version schema for the new component (optional). Only used with `--createcomponent`. Same supported values as `--createcomponent-version-schema`. **Requires organization-wide read-write API key.**
-- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`. If not set, ReARM will derive the name from the VCS URI. **Requires organization-wide read-write API key.**
+- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`, when `--component` is not a name. If not set, ReARM will derive the name from the VCS URI. With a name in `--component` leave it out: that name is used, and a different value here is refused. **Requires organization-wide read-write API key.**
 - **--vcs-display-name** - Display name for VCS repository (optional, used when auto-creating VCS - if not set when auto-creating VCS would resolve to ReARM defaults).
 - **--perspective** - perspective UUID (optional). When supplied together with `--createcomponent` and the component does not yet exist, the auto-created component is assigned to this perspective. **Requires a FREEFORM API key with WRITE permission on the perspective (or a broader scope that covers it)** — organization-wide read-write keys are also accepted because they cover any perspective implicitly. Ignored when the component already exists.
 - **--pr-identity** - SCM-side identity of the PR / MR / change-list (optional, string). When set together with source code entry input (commit/sce details) and **without** `--onlyversion`, getversion also upserts a first-class PullRequest entity in ReARM keyed by `(target VCS, identity)` and advances its head to the SCE just persisted. Same flag set is also accepted on `addrelease` (see `addrelease` use case below); the upsert is idempotent on `(targetVcs, identity)` so running both is safe.
@@ -323,7 +323,7 @@ Flags stand for:
 - **-b** - flag to denote branch (required). If branch is not recorded yet, ReARM will attempt to create it.
 - **-v** - version (required). Note that ReARM will reject the call if a release with this exact version is already present for this component.
 - **endpoint** - flag to denote test endpoint URI (optional). This would be useful for systems where every release gets test URI.
-- **component** - flag to denote component uuid (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used.
+- **component** - flag to denote component uuid or name (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used. A name must be unique among the active components and products of the organization. With `--createcomponent`, a name no component carries yet creates the component under that name. With `--vcsuri`, a name must be the name of a component of that repository.
 - **vcsuri** - flag to denote vcs uri (optional). Currently this flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
 - **commit** - flag to denote vcs commit id or hash (optional). This is needed to provide source code entry metadata into the release.
 - **commitmessage** - flag to denote vcs commit subject (optional). Alongside *commit* flag this would be used to provide source code entry metadata into the release.
@@ -368,10 +368,10 @@ Sample entry for external storage:
 - **--odelversion** - Deliverable version, if different from release (multiple allowed, optional).
 - **--tagsarr** - Deliverable Tag Key-Value Pairs (multiple allowed, separate several tag key-value pairs for one Deliverable with commas, and seprate key-value in a pair with colon, optional).
 - **--stripbom** - flag to toggle stripping of bom metadata for hash comparison (optional). Default is true. Supported values: true|false.
-- **--createcomponent** - flag to create component if it doesn't exist (optional). **Requires organization-wide read-write API key.** When set, if the component identified by `--vcsuri` (and optionally `--repo-path`) doesn't exist, it will be automatically created.
+- **--createcomponent** - flag to create component if it doesn't exist (optional). Looked up by `--component` when that is a name, otherwise by `--vcsuri` (and optionally `--repo-path`). Needs `--vcsuri` and a key that may create components. **Requires organization-wide read-write API key.** When set and the component doesn't exist, it will be automatically created.
 - **--createcomponent-version-schema** - version schema for the new component (optional). Only used with `--createcomponent`. Supported values: semver, calver_reliza, calver_ubuntu, calver_yy_mm, calver_yyyy_mm, calver_yy_0m, calver_yyyy_0m, custom based on options in Reliza Versioning (see [here](https://github.com/relizaio/versioning?tab=readme-ov-file#25-known-version-elements)). **Requires organization-wide read-write API key.**
 - **--createcomponent-branch-version-schema** - feature branch version schema for the new component (optional). Only used with `--createcomponent`. Same supported values as `--createcomponent-version-schema`. **Requires organization-wide read-write API key.**
-- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`. If not set, ReARM will derive the name from the VCS URI. **Requires organization-wide read-write API key.**
+- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`, when `--component` is not a name. If not set, ReARM will derive the name from the VCS URI. With a name in `--component` leave it out: that name is used, and a different value here is refused. **Requires organization-wide read-write API key.**
 - **--perspective** - perspective UUID (optional). When supplied together with `--createcomponent` and the component does not yet exist, the auto-created component is assigned to this perspective. Requires a FREEFORM API key with WRITE permission on the perspective (or a broader scope that covers it). Ignored when the component already exists. FREEFORM keys may also be used without `--perspective` to reach existing components whose scope (organization, perspective, or component) is covered by the key's permissions.
 - **--vcs-display-name** - Display name for VCS repository (optional, used when auto-creating VCS - if not set when auto-creating VCS would resolve to ReARM defaults).
 - **vcstype** - flag to denote vcs type (optional). Supported values: git, svn, mercurial. This flag is needed if we want to set a commit for the release only if the vcs uri is not yet set for the component and we're creating a new component with new vcs uri.
@@ -694,7 +694,7 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
 ```
 
 Flags stand for:
-- **--component** - flag to specify component uuid, which can be obtained from the component settings on ReARM UI (either this flag, vcsuri, or component's API key must be used).
+- **--component** - flag to specify component uuid, which can be obtained from the component settings on ReARM UI, or the component name (either this flag, vcsuri, or component's API key must be used).
 - **--vcsuri** - URI of VCS repository for VCS-based component resolution (optional, alternative to component UUID).
 - **--repo-path** - Repository path for monorepo components (optional, use with vcsuri when multiple components share one repository).
 - **--livebranches** - base64'd list of git branches, for local branches use `git branch --format=\"%(refname)\" | base64 -w 0` to obtain, for remote branches use `git branch -r --format=\"%(refname)\" | base64 -w 0`. Choose between local and remote branches based on your CI context. Mutually exclusive with *--livebranchesfile*.
@@ -808,6 +808,13 @@ getversion --vcsuri "github.com/myorg/myapp" -b "main"
 ```bash
 getversion --vcsuri "github.com/myorg/myrepo" --repo-path "frontend" -b "main"
 ```
+
+**Several artifacts from one folder**: give each its own component and name it with `--component`:
+```bash
+getversion --component "myrepo-api" --vcsuri "github.com/myorg/myrepo" --repo-path "." -b "main" --createcomponent --createcomponent-version-schema semver --createcomponent-branch-version-schema Branch.Micro
+getversion --component "myrepo-worker" --vcsuri "github.com/myorg/myrepo" --repo-path "." -b "main" --createcomponent --createcomponent-version-schema semver --createcomponent-branch-version-schema Branch.Micro
+```
+Without `--component`, `--vcsuri` and `--repo-path` name one component only while a single component is bound to that path.
 
 ---
 
@@ -1282,7 +1289,7 @@ rearm pullrequest upsert \
 | Key type | How target VCS is resolved |
 |---|---|
 | `COMPONENT` | Implicit — the key identifies its component. `--component` / `--vcsuri` are not needed (and `--component` must match the bound component if supplied). |
-| `ORGANIZATION_RW` / `FREEFORM` | Supply either `--component <uuid>` or `--vcsuri` (+ `--repo-path`). When both are present, `--component` wins. |
+| `ORGANIZATION_RW` / `FREEFORM` | Supply either `--component <uuid or name>` or `--vcsuri` (+ `--repo-path`). When both are present, `--component` wins. |
 
 **Flags:**
 
@@ -1291,7 +1298,7 @@ rearm pullrequest upsert \
 - **-u** - ReARM server URI (required).
 - **--identity** - SCM-side identity of the PR / MR / change-list (required, string). GitHub PR numbers (`"42"`), GitLab MR iids, Gerrit change-ids — all flow through the same flag. Identity is opaque to ReARM; uniqueness is enforced jointly with the target VCS repository.
 - **--state** - PR state (required). Supported values: `OPEN`, `CLOSED`, `MERGED`.
-- **--component** - Component UUID (optional). Required for ORG_RW/FREEFORM keys when not using `--vcsuri`. Not needed for COMPONENT keys (component is implicit). Mutually exclusive with `--vcsuri`.
+- **--component** - Component UUID or name (optional). Required for ORG_RW/FREEFORM keys when not using `--vcsuri`. Not needed for COMPONENT keys (component is implicit). An unknown name is an error; the pull request is not registered by repository instead. With a name, `--vcsuri` must be that component's repository; with a UUID it is ignored.
 - **--vcsuri** - VCS repository URI (optional). For ORG_RW/FREEFORM keys when `--component` is not supplied. The repo is auto-created in ReARM if it doesn't already exist. Not used by COMPONENT keys.
 - **--repo-path** - Repository path for monorepo components (optional, used with `--vcsuri`).
 - **--vcs-display-name** - Display name for the VCS repository (optional, used with `--vcsuri` when auto-creating).
