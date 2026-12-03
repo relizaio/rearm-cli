@@ -385,6 +385,17 @@ Sample entry for external storage:
 
 Note that multiple deliverables per release are supported. In which case deliverable specific flags (odelid, odelbuildid, odelbuilduri, odelcimeta, odeltype, odeldigests, odelartsjson must be repeated for each deliverable).
 
+**Compressed uploads:**
+
+Every command that uploads artifact files (`addrelease`, `addreleases`, `addartifact`, `addodeliverable`, `getversion` with artifacts, `agent session add-artifact`, and the reports of `agent session open` and `agent session close`) compresses large text files automatically:
+
+- A file is sent gzip-compressed when its last extension (any case) is one of `json`, `xml`, `txt`, `md`, `yaml`, `yml`, `csv`, `tsv`, `sarif`, `spdx`, `rdf`, `html`, `htm`, `log`, `jsonl`, `ndjson`, `svg` (so `bom.cdx.json` qualifies), it is at least 102400 bytes (100 KB), and compressing makes it smaller. Every other file, a file without an extension and an already compressed file such as `sbom.json.gz` are sent as they are.
+- It happens only when the ReARM server supports compressed uploads; the CLI reads that from the server's public schema once per run. Against a server that does not, every file is sent as it is and the upload works as before.
+- The server unpacks the files before anything reads them: the stored file, its name and its digests are those of the original file.
+- The server's upload limit applies to the unpacked size of the files of one request, so compression makes the transfer smaller but does not let larger files in. A request refused for that reason names the unpacked size in its message.
+- To switch compression off, use any of `--upload-compression off`, the environment variable `REARM_UPLOAD_COMPRESSION=off`, or the key `upload-compression: off` in a YAML config file (`--config`). The default is `auto`; any other value is refused before anything is sent.
+- With `--debug true` the CLI prints one line per file on stderr, for example `upload compression: bom.json 307200 -> 21934 bytes (gzip)` or `upload compression: logo.png 52113 bytes sent as is (format not compressed)`.
+
 For sample of how to use workflow in CI, refer to the ReARM Add Release GitHub Action [here](https://github.com/relizaio/rearm-add-release).
 
 ## 3a. Use Case: Check If Deliverable Hash Already Present In Some Release
