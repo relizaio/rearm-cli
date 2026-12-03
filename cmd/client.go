@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	rearm "github.com/relizaio/rearm-client-go"
 )
@@ -48,6 +49,8 @@ func rearmClient() *rearm.Client {
 		rearm.WithUserAgent("ReARM CLI"),
 		rearm.WithHTTPClient(&http.Client{Timeout: 10 * time.Minute}),
 	}
+	// --upload-compression and the --debug lines of each upload (task TPF-284, uploadCompression.go)
+	opts = append(opts, uploadClientOptions()...)
 	var (
 		c   *rearm.Client
 		err error
@@ -200,7 +203,7 @@ func printUploadFailure(query string, raw json.RawMessage, err error) {
 	}
 	// a 413 names the batch hint only for addreleases (task PFA-10)
 	batch := query == rearm.AddReleasesProgrammatic_Operation
-	if msg, ok := uploadLimitMessage(err, batch); ok {
+	if msg, ok := uploadRefusalMessage(err, batch); ok {
 		fmt.Println("Error:", msg)
 	} else {
 		fmt.Println("Error:", describeError(err))
@@ -236,22 +239,81 @@ func sendGraphQLMultipart(query string, variables map[string]interface{}, locati
 	return string(out)
 }
 
+// compressedUploadRefusal is the code of a server's refusal of a compressed upload (the JSON member
+// code of its answer, rearm.StatusError.Code).
+type compressedUploadRefusal string
+
+const (
+	refusalUnpackedSizeLimit compressedUploadRefusal = "UNPACKED_SIZE_LIMIT"
+	refusalInvalidGzip       compressedUploadRefusal = "INVALID_GZIP"
+	refusalMisplacedMarker   compressedUploadRefusal = "MISPLACED_MARKER"
+)
+
+// bytesPerMB: the server's 50MB and nginx's 50M are both multiples of 1048576 bytes
+const bytesPerMB = 1048576
+
+const uploadLimitDefault = " The default limit is 50 MB, but it may be different on this server; it is set by the server's administrator (Helm value max_upload_size_in_MB)."
+
+// uploadRefusalMessage is the CLI's own message for an upload the server refused for its size or for
+// its compressed files; false for any other error.
+func uploadRefusalMessage(err error, batch bool) (string, bool) {
+	if msg, ok := compressedUploadRefusalMessage(err); ok {
+		return msg, true
+	}
+	return uploadLimitMessage(err, batch)
+}
+
+// compressedUploadRefusalMessage is the message for an HTTP 400 that refuses the compressed files of
+// an upload (task TPF-284): the server's code and message, and the switch that sends them as they are.
+func compressedUploadRefusalMessage(err error) (string, bool) {
+	var se *rearm.StatusError
+	if !errors.As(err, &se) || se.StatusCode != http.StatusBadRequest {
+		return "", false
+	}
+	switch compressedUploadRefusal(se.Code) {
+	case refusalInvalidGzip, refusalMisplacedMarker:
+		return fmt.Sprintf("the server refused the compressed upload (HTTP 400, %s): %s. Run the command again with --%s %s to send the files as they are.",
+			se.Code, withoutControlCharacters(se.Message), uploadCompressionFlag, uploadCompressionOff), true
+	}
+	return "", false
+}
+
+// withoutControlCharacters keeps a server's words from moving the terminal's cursor.
+func withoutControlCharacters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // uploadLimitMessage is the CLI's own message for an HTTP 413 (task PFA-10, PFA-3 design 3.3): the
 // size of the request this CLI sent and the server's upload limit, named as a default that may
 // differ, never as this server's value. It reports false for any other error. batch adds the hint
-// for a call that carries several releases (addreleases).
+// for a call that carries several releases (addreleases). After an upload that sent files compressed
+// (task TPF-284) it names their unpacked size, to which the server applies its limit too.
 func uploadLimitMessage(err error, batch bool) (string, bool) {
 	var se *rearm.StatusError
 	if !errors.As(err, &se) || se.StatusCode != http.StatusRequestEntityTooLarge {
 		return "", false
 	}
-	request := "the request"
-	if se.RequestBytes > 0 {
-		// the server's 50MB and nginx's 50M are both multiples of 1048576 bytes
-		request = fmt.Sprintf("the request of %.1f MB", float64(se.RequestBytes)/1048576)
+	unpacked, compressed := lastUploadSize()
+	var msg string
+	if compressedUploadRefusal(se.Code) == refusalUnpackedSizeLimit {
+		msg = fmt.Sprintf("the files of this request are %.1f MB unpacked, which exceeds the upload limit of this server (HTTP 413). The CLI sent them compressed, but the limit applies to their unpacked size.", float64(unpacked)/bytesPerMB)
+		msg += uploadLimitDefault
+	} else {
+		request := "the request"
+		if se.RequestBytes > 0 {
+			request = fmt.Sprintf("the request of %.1f MB", float64(se.RequestBytes)/bytesPerMB)
+		}
+		msg = request + " exceeds the upload limit of this server (HTTP 413)." + uploadLimitDefault
+		if compressed {
+			msg += fmt.Sprintf(" The CLI sent the text files of this request compressed; unpacked, its files are %.1f MB, and the server applies its limit to that size too.", float64(unpacked)/bytesPerMB)
+		}
+		msg += limitAnsweredBy(se.Body)
 	}
-	msg := request + " exceeds the upload limit of this server (HTTP 413). The default limit is 50 MB, but it may be different on this server; it is set by the server's administrator (Helm value max_upload_size_in_MB)."
-	msg += limitAnsweredBy(se.Body)
 	if batch {
 		msg += " For a batch, send fewer releases per call."
 	}
@@ -310,10 +372,10 @@ func limitAnsweredBy(body string) string {
 }
 
 // describeError renders a client error for the terminal: GraphQL messages joined, a refused
-// session refresh as a hint to log in again, a 413 as the upload limit message, anything else
-// verbatim.
+// session refresh as a hint to log in again, a 413 as the upload limit message, a refused
+// compressed upload as its own message, anything else verbatim.
 func describeError(err error) string {
-	if msg, ok := uploadLimitMessage(err, false); ok {
+	if msg, ok := uploadRefusalMessage(err, false); ok {
 		return msg
 	}
 	var ae *rearm.AssertionError

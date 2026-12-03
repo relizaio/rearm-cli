@@ -139,7 +139,16 @@ type TagRecord struct {
 var rootCmd = &cobra.Command{
 	Use:   "rearm",
 	Short: "ReARM CLI client",
-	Long:  `CLI client for programmatic actions on Reliza's ReARM.`,
+	Long: `CLI client for programmatic actions on Reliza's ReARM.
+
+Compressed uploads: every command that uploads files sends a text file of at least 102400 bytes
+(100 KB) whose last extension is json, xml, txt, md, yaml, yml, csv, tsv, sarif, spdx, rdf, html,
+htm, log, jsonl, ndjson or svg gzip-compressed, automatically, when the ReARM server supports
+compressed uploads, and only when that makes it smaller. Against a server that does not support
+them the files are sent as they are. The server unpacks the files and stores the originals. Its
+upload limit applies to the unpacked size of the files of one request. Switch compression off
+with --upload-compression off, REARM_UPLOAD_COMPRESSION=off or the key upload-compression: off in
+a YAML config file (--config). With --debug true one line per file on stderr says how it was sent.`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		initConfig(cmd)
 	},
@@ -854,6 +863,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&apiKeyId, "apikeyid", "i", "", "API Key ID")
 	rootCmd.PersistentFlags().StringVarP(&debug, "debug", "d", "false", "If set to true, print debug details")
 	rootCmd.PersistentFlags().StringVar(&authMode, "auth", "", "Credential mode: key (API key id and secret), session (rearm login), or github-oidc (the identity token GitHub Actions issues to the job, no secret; needs permissions id-token: write and a trust rule in ReARM). Default: whichever credentials are present")
+	rootCmd.PersistentFlags().Var(&uploadCompression, uploadCompressionFlag, uploadCompressionUsage)
 	rootCmd.PersistentFlags().StringVar(&orgFlag, "org", "", "Organization uuid; for github-oidc only when several organizations trust the same identity")
 
 	// flags for add outbound deliverable command
@@ -1055,6 +1065,8 @@ func initConfig(cmd *cobra.Command) {
 	v.BindEnv("sessionexpiry", "REARM_SESSIONEXPIRY")
 
 	v.BindEnv("org", "REARM_ORG")
+	// bindFlags binds a dashed flag to the lower-case prefix spelling only; the documented name is this one
+	v.BindEnv(uploadCompressionFlag, uploadCompressionEnv)
 	v.BindEnv("auth", "REARM_AUTH")
 
 	bindFlags(cmd, v)
@@ -1081,8 +1093,11 @@ func bindFlags(cmd *cobra.Command, v *viper.Viper) {
 
 		// Apply the viper config value to the flag when the flag is not set and viper has a value
 		if !f.Changed && v.IsSet(f.Name) {
-			val := v.Get(f.Name)
-			cmd.Flags().Set(f.Name, fmt.Sprintf("%v", val))
+			val := fmt.Sprintf("%v", v.Get(f.Name))
+			err := cmd.Flags().Set(f.Name, val)
+			if f.Name == uploadCompressionFlag {
+				exitOnUploadCompressionValue(cmd, val, err)
+			}
 		}
 	})
 }
