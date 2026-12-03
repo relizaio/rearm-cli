@@ -902,7 +902,7 @@ func init() {
 	// flags for get version command
 	getVersionCmd.PersistentFlags().StringVarP(&branch, "branch", "b", "", "Name of VCS Branch used")
 	getVersionCmd.MarkPersistentFlagRequired("branch")
-	getVersionCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID for this release if org-wide key is used")
+	getVersionCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID or name for this release if an organization-wide key is used. A name must be unique among the active components and products of the organization. With --createcomponent, a name no component carries yet creates the component under that name. With --vcsuri, a name must be the name of a component of that repository")
 	getVersionCmd.PersistentFlags().StringVar(&action, "action", "", "Bump action name: bump | bumppatch | bumpminor | bumpmajor | bumpdate")
 	getVersionCmd.PersistentFlags().StringVar(&metadata, "metadata", "", "Version metadata")
 	getVersionCmd.PersistentFlags().StringVar(&modifier, "modifier", "", "Version modifier")
@@ -921,10 +921,10 @@ func init() {
 	getVersionCmd.PersistentFlags().BoolVar(&onlyVersion, "onlyversion", false, "(Optional) Set --onlyVersion flag to retrieve next version only and not create a release.")
 	getVersionCmd.PersistentFlags().BoolVar(&rebuild, "rebuild", false, "(Optional) Reuse the existing version assignment for this commit on this branch instead of failing the duplicate. Without this flag, getversion fails when a version was already minted for this (component, branch, commit) — guards against two CI events on the same head racing into separate releases.")
 	getVersionCmd.PersistentFlags().BoolVar(&includeLifecycle, "include-lifecycle", false, "(Optional) Select the release `lifecycle` field on the response. Off by default for back-compat — older backends don't expose this field and would reject the whole mutation. Turn on only when paired with a backend recent enough to surface lifecycle on the getNewVersion response.")
-	getVersionCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create component if it doesn't exist. Requires organization-wide read-write API key.")
+	getVersionCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create the component if it doesn't exist: looked up by --component when that is a name, otherwise by --vcsuri and --repo-path. Needs --vcsuri and a key that may create components.")
 	getVersionCmd.PersistentFlags().StringVar(&createComponentVersionSchema, "createcomponent-version-schema", "", "(Optional) Version schema for new component (e.g., 'semver'). Only used with --createcomponent. Requires organization-wide read-write API key.")
 	getVersionCmd.PersistentFlags().StringVar(&createComponentBranchVersionSchema, "createcomponent-branch-version-schema", "", "(Optional) Feature branch version schema for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
-	getVersionCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
+	getVersionCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for the new component when --component is not a name. Only used with --createcomponent. With a name in --component leave it out: that name is used, and a different value here is refused.")
 	getVersionCmd.PersistentFlags().StringVar(&perspective, "perspective", "", "(Optional) Perspective UUID. When supplied together with --createcomponent and the component does not yet exist, the new component is assigned to this perspective. Requires a FREEFORM API key with WRITE permission on the perspective. Ignored when the component already exists.")
 	// PR-data flags. The backend upserts a first-class PullRequest
 	// entity at getNewVersion time too — but only when SCE/commits are
