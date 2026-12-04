@@ -146,6 +146,8 @@ Support and internal metadata follow the organization's default, as the UI Score
 scored document can differ from a default exportreleasebom (which leaves support metadata out) where
 the organization discloses support metadata.
 
+A server older than the profile name fda-premarket refuses it and lists the names it knows; use fda there.
+
 Examples:
   rearm scorereleasebom --releaseid <release uuid> --profile cisa-2026 --profile fda-premarket`,
 		Run: func(cmd *cobra.Command, args []string) {
@@ -155,7 +157,7 @@ Examples:
 		},
 	}
 	addReleaseBomSelectionFlags(cmd, &o.releaseBomSelection)
-	cmd.Flags().StringArrayVar(&o.profiles, "profile", nil, "Profile to score, repeatable (required): "+strings.Join(bomscore.ProfileKeys(), ", "))
+	cmd.Flags().StringArrayVar(&o.profiles, "profile", nil, "Profile to score, repeatable (required): "+strings.Join(bomscore.ProfileKeys(), ", ")+" (fda on older servers)")
 	return cmd
 }
 
