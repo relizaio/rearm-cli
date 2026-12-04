@@ -54,17 +54,17 @@ var addArtifactCmd = &cobra.Command{
 Examples:
   # Add artifacts to release (simple mode)
   rearm-cli addartifact -i <api-key-id> -k <api-key-secret> -u http://localhost:8086 \
-    --component "my-component" --version "1.0.0" \
+    --component "<component-uuid>" --version "1.0.0" \
     --artifacts '[{"filePath": "/path/to/sbom.json", "type": "BOM", "bomFormat": "CYCLONEDX", "storedIn": "REARM", "inventoryTypes": ["SOFTWARE"], "displayIdentifier": "my-sbom"}]'
 
   # Add a VEX document
   rearm-cli addartifact -i <api-key-id> -k <api-key-secret> -u http://localhost:8086 \
-    --component "my-component" --version "1.0.0" \
+    --component "<component-uuid>" --version "1.0.0" \
     --artifacts '[{"filePath": "vex.cdx.json", "type": "VEX", "displayIdentifier": "vendor-vex", "importScope": "COMPONENT", "importMode": "STAGE"}]'
 
   # Add a SAFETY_CONTEXT document: a CycloneDX 2.x JSON snapshot of declared safety levels
   rearm-cli addartifact -i <api-key-id> -k <api-key-secret> -u http://localhost:8086 \
-    --component "my-component" --version "1.0.0" \
+    --component "<component-uuid>" --version "1.0.0" \
     --artifacts '[{"filePath": "safety-context.cdx.json", "type": "SAFETY_CONTEXT", "displayIdentifier": "iec62304-classes", "importScope": "COMPONENT"}]'
 
 Import fields (VEX and SAFETY_CONTEXT):
@@ -89,9 +89,9 @@ Ordering:
   Upload the SBOM in its own addartifact (or addrelease) call, then the VEX or SAFETY_CONTEXT; an SBOM in the same call does not count.
   --wait-for-sbom 10m retries the upload until the SBOM is indexed (nothing is stored while the server refuses).
 
-  rearm-cli addartifact --component "my-component" --version "1.0.0" \
+  rearm-cli addartifact --component "<component-uuid>" --version "1.0.0" \
     --artifacts '[{"filePath": "sbom.cdx.json", "type": "BOM", "bomFormat": "CYCLONEDX", "displayIdentifier": "my-sbom"}]'
-  rearm-cli addartifact --component "my-component" --version "1.0.0" --wait-for-sbom 10m \
+  rearm-cli addartifact --component "<component-uuid>" --version "1.0.0" --wait-for-sbom 10m \
     --artifacts '[{"filePath": "vex.cdx.json", "type": "VEX", "displayIdentifier": "vendor-vex"}]'
 
 Result and exit:
@@ -106,7 +106,7 @@ Result and exit:
 
   # Add artifacts to multiple targets (advanced mode)
   rearm-cli addartifact -i <api-key-id> -k <api-key-secret> -u http://localhost:8086 \
-    --component "my-component" --version "1.0.0" \
+    --component "<component-uuid>" --version "1.0.0" \
     --releasearts '[{"filePath": "/path/to/release-sbom.json", ...}]' \
     --deliverablearts '[{"deliverable": "del-uuid", "artifacts": [{"filePath": "/path/to/del-sbom.json", ...}]}]' \
     --scearts '[{"sce": "sce-uuid", "artifacts": [{"filePath": "/path/to/sce-sbom.json", ...}]}]'
@@ -285,7 +285,7 @@ func init() {
 	rootCmd.AddCommand(addArtifactCmd)
 
 	// Required flags
-	addArtifactCmd.Flags().StringVarP(&component, "component", "c", "", "Component UUID or name")
+	addArtifactCmd.Flags().StringVarP(&component, "component", "c", "", "Component UUID")
 	addArtifactCmd.Flags().StringVarP(&version, "version", "v", "", "Release version")
 	addArtifactCmd.Flags().StringVarP(&addArtifactRelease, "release", "r", "", "Release UUID")
 
