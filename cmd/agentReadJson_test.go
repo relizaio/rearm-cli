@@ -143,6 +143,8 @@ func TestMutationsPrintCompactWithoutTheFlagAndJsonWithIt(t *testing.T) {
 		{agentTaskRequireReviewCmd, append([]string{"t-1"}, session...)},
 		{agentTaskOrderCmd, append([]string{"t-1", "--order", "3"}, session...)},
 		{agentTaskWorkLevelCmd, append([]string{"t-1", "--work-level", "2"}, session...)},
+		{agentTaskStrengthCmd, append([]string{"t-1", "--required", "4.25"}, session...)},
+		{agentTaskDependsCmd, append([]string{"t-1", "--add", "t-2"}, session...)},
 		{agentTaskSplitCmd, append([]string{"t-1", "--children-json", `[{"title":"part 1"}]`}, session...)},
 		{agentTaskCompleteCmd, append([]string{"t-1"}, session...)},
 		{agentTaskCancelCmd, append([]string{"t-1", "--note", "dup"}, session...)},
