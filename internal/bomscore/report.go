@@ -94,22 +94,23 @@ func (e *UnknownProfileError) Error() string {
 }
 
 // Score scores input under the given profiles, in the order given (a key given twice is scored
-// once, at its first position). engineVersion is the CLI version the report names; opts are echoed
-// in the report. A refused input returns a *RefusalError and no report; an unknown profile key an
-// *UnknownProfileError; an unusable Options.SignatureKey file the LoadKeySet error.
+// once, at its first position, and so is a profile given under both its names). engineVersion is the
+// CLI version the report names; opts are echoed in the report. A refused input returns a
+// *RefusalError and no report; an unknown profile key an *UnknownProfileError; an unusable
+// Options.SignatureKey file the LoadKeySet error.
 func Score(input []byte, profileKeys []string, engineVersion string, opts Options) (Report, error) {
 	var selected []Profile
 	seen := map[ProfileKey]bool{}
 	for _, raw := range profileKeys {
 		k := ProfileKey(raw)
-		if seen[k] {
+		if seen[canonicalKey(k)] {
 			continue
 		}
 		p, ok := profileByKey(k)
 		if !ok {
 			return Report{}, &UnknownProfileError{Key: raw}
 		}
-		seen[k] = true
+		seen[canonicalKey(k)] = true
 		selected = append(selected, p)
 	}
 	d, err := Load(input)

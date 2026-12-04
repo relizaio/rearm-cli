@@ -147,7 +147,7 @@ scored document can differ from a default exportreleasebom (which leaves support
 the organization discloses support metadata.
 
 Examples:
-  rearm scorereleasebom --releaseid <release uuid> --profile cisa-2026 --profile fda`,
+  rearm scorereleasebom --releaseid <release uuid> --profile cisa-2026 --profile fda-premarket`,
 		Run: func(cmd *cobra.Command, args []string) {
 			if code := runScoreReleaseBom(o, cmd.OutOrStdout(), cmd.ErrOrStderr()); code != 0 {
 				releaseBomExit(code)
