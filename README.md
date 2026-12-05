@@ -471,13 +471,13 @@ Flags stand for:
 - **--includeinternalmetadata** - include ReARM's internal metadata (default `false`).
 - **--outfile** - write the document to this file (parent directories are created) and print its path, instead of writing the document to stdout.
 
-`scorereleasebom` scores the same merged SBOM on the server and writes the report JSON, the same report as `rearm bomutils score --format json` (see [Score an SBOM](docs/bomutils.md#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)), to stdout, without downloading the document. It takes the release and merge flags above (not `--mediatype`, `--outfile` or the metadata flags) and **--profile** (required, repeatable: `cisa-2026`, `ntia-2021`, `fda`). It exits 0 whenever a report came back, ready or not; a refused score prints `Error: score refused: <reason>: <message>` and exits 1.
+`scorereleasebom` scores the same merged SBOM on the server and writes the report JSON, the same report as `rearm bomutils score --format json` (see [Score an SBOM](docs/bomutils.md#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)), to stdout, without downloading the document. It takes the release and merge flags above (not `--mediatype`, `--outfile` or the metadata flags) and **--profile** (required, repeatable: `cisa-2026`, `ntia-2021`, `fda-premarket`; on an older server that refuses `fda-premarket`, use `fda`). It exits 0 whenever a report came back, ready or not; a refused score prints `Error: score refused: <reason>: <message>` and exits 1.
 
 ```bash
-rearm scorereleasebom --releaseid release_uuid --profile cisa-2026 --profile fda
+rearm scorereleasebom --releaseid release_uuid --profile cisa-2026 --profile fda-premarket
 ```
 
-Support metadata: `scorereleasebom` scores the document the organization's default gives (as the Score button of the UI does), while `exportreleasebom` leaves support metadata out unless `--includesupportmetadata` is passed. In an organization that discloses support metadata the two can therefore differ on the support checks of the `fda` profile.
+Support metadata: `scorereleasebom` scores the document the organization's default gives (as the Score button of the UI does), while `exportreleasebom` leaves support metadata out unless `--includesupportmetadata` is passed. In an organization that discloses support metadata the two can therefore differ on the support checks of the `fda-premarket` profile.
 
 Errors (an unknown release or version, a missing permission, a bad flag value) print one `Error:` line on stderr and exit 1.
 

@@ -231,7 +231,7 @@ func TestJustifiedJSONShape(t *testing.T) {
 func TestJustifiedText(t *testing.T) {
 	text := scoreOK(t, readFixture(t, "full.justified.cdx.json"), ProfileFDA).Text()
 	want := []string{
-		"fda  FDA Premarket SBOM (2026)  NOT_READY  score 94",
+		"fda-premarket  FDA Premarket SBOM (2026)  NOT_READY  score 94",
 		"  PASS (1 justified)  Component Hash  4/5  (V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash)",
 		"  FAIL (1 justified)  End-of-support date  3/5  (V.A.4(b))",
 		"        missing in: " + deltaPurl,
