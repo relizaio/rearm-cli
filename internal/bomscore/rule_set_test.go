@@ -17,6 +17,7 @@ import (
 var fdaRuleSetPins = []struct{ version, sha256 string }{
 	{"1", "2284da03c650f772c431be567aa657796b1d47b86eeedecda1be1118efc3cc89"},
 	{"2", "dbb97073e9d7ebb3ccb1dbc1fc25bee9f750981b05b9d2f720f40b8cc4981b2c"},
+	{"3", "33567b9a8b2a7ff0875352d0204c5061bb5cb51c3f53259f83635a134eb02b70"},
 }
 
 // The two sentences of rule set 2 on the score and on justifiedOnly (FDAW-159), printed under the
@@ -81,6 +82,7 @@ func ruleListMarkdown(p Profile) string {
 	b.WriteString("<!-- Generated: go test ./internal/bomscore -run TestFDARuleListDocument -update. Do not edit. -->\n\n")
 	fmt.Fprintf(&b, "The checks of the profile `%s` of `rearm bomutils score`, in the order of the report. A JSON report names this list in the `ruleSetVersion` of its `%s` profile and the engine that ran in `engine`; a report whose `%s` profile has no `ruleSetVersion` was written by an engine older than rule set 1.\n\n", p.Key, p.Key, p.Key)
 	fmt.Fprintf(&b, "The number is the engine's and numbers this list only: a `ruleSetVersion` anywhere else than in the `%s` profile of an engine report is another number.\n\n", p.Key)
+	fmt.Fprintf(&b, "The `key` of that profile is `%s` in a report asked for under the profile's older name, and in one made before rule set 3.\n\n", ProfileFDAOld)
 	b.WriteString("This list says what each check reads and when it passes, so that the checker can be compared with what you expect of it. It is not a statement that a document which passes meets the expectations of the source document.\n\n")
 	b.WriteString("The rule set number changes whenever this list changes in any way, and whenever a check is changed to decide differently on some document. The same number means the same list.\n\n")
 	fmt.Fprintf(&b, "Source: %s, %s, %s\n\n", p.Source.Title, p.Source.Date, p.Source.URL)
