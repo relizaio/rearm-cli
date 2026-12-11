@@ -1,0 +1,151 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod
+spec:
+  containers:
+  - name: c
+    image: "!*:latest"
+---
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: podtemplate
+template:
+  spec:
+    containers:
+    - name: c
+      image: "!*:latest"
+---
+apiVersion: v1
+kind: ReplicationController
+metadata:
+  name: replicationcontroller
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deployment
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: statefulset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: daemonset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: replicaset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: job
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cronjob
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: c
+            image: "!*:latest"
+---
+apiVersion: v1
+kind: List
+items:
+- apiVersion: v1
+  kind: Pod
+  metadata:
+    name: in-list
+  spec:
+    containers:
+    - name: c
+      image: "registry.example.com/*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: gen
+spec:
+  rules:
+  - name: make
+    generate:
+      data:
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: made
+        spec:
+          template:
+            spec:
+              containers:
+              - name: c
+                image: "!*:latest"
+---
+apiVersion: apps/v1beta2
+kind: Deployment
+metadata:
+  name: old
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
+---
+apiVersion: example.com/v1
+kind: Deployment
+metadata:
+  name: other-group
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: "!*:latest"
