@@ -129,11 +129,15 @@ docker run --rm registry.relizahub.com/library/rearm-cli \
 **Flags:**
 - **--cert** - Sealed certificate used by the instance (required)
 
+ReARM stores the first certificate and refuses a different one; a user replaces it on the instance page (the property `SEALED_SECRETS_CERT`).
+
 **Output:**
 
-On success, the command outputs the JSON response from the mutation.
+- ReARM answers `true` (it holds exactly this certificate, stored now or before): the command prints `true` on standard output, nothing on standard error, and ends with status 0.
+- ReARM answers `false`, `null` or no answer at all (an older ReARM that refused or failed): the command prints `false` on standard output, writes `Error: ReARM did not store the certificate (its answer was false). A different certificate may be stored for this instance. A user who may change the instance replaces or removes the property SEALED_SECRETS_CERT on the page of the instance.` on standard error, and ends with status 1.
+- ReARM answers an error (a newer ReARM refuses a different certificate this way), or ReARM cannot be reached: the command prints nothing on standard output, writes `Error: ` and the messages on standard error, and ends with status 1.
 
-On failure, an error message is displayed.
+Only status 0 with `true` means ReARM holds the certificate.
 
 ## 15.3 Replace Tags on Deployment Templates for GitOps
 
