@@ -1,0 +1,4 @@
+svc:
+  image:
+    registry: registry.example.com
+    repository: taleodor/mafia-express

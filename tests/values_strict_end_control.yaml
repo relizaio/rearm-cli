@@ -1,0 +1,7 @@
+api:
+    image:
+        repository: taleodor/mafia-express
+        tag: latest
+db:
+    image:
+        repository: example/unknown

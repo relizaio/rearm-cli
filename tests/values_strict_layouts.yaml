@@ -1,0 +1,30 @@
+four:
+    image:
+        repository: taleodor/mafia-express
+        tag: latest
+blank:
+  image:
+
+    repository: taleodor/mafia-express
+    tag: latest
+comment:
+  image:
+  # the image
+    repository: taleodor/mafia-express
+deeper:
+  image:
+    pullSecrets:
+      - name: regcred
+    repository: taleodor/mafia-express
+    tag: latest
+full:
+    image:
+        registry: docker.io
+        repository: taleodor/mafia-express
+        tag: latest
+        digest: ""
+policy:
+    image:
+        pullPolicy: Always
+last:
+  image:
