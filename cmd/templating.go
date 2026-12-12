@@ -130,7 +130,9 @@ func parseLines(inFileOpened *os.File, sortedSubstitutions *[]KeyValueSorted, re
 func parseBitnamiLines(bitnamiLineCache *[]string, sortedSubstitutions *[]KeyValueSorted,
 	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) *[]string {
 	parsedLines, isBitnami := validateAndParseBitnamiLines(bitnamiLineCache, sortedSubstitutions)
-	if !isBitnami {
+	if !isBitnami && isStrictParse() && isImageBlockHeader((*bitnamiLineCache)[0]) {
+		parsedLines = parseStrictImageBlock(bitnamiLineCache, parsedLines == nil, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName)
+	} else if !isBitnami {
 		parsedLines = []string{}
 		for _, blc := range *bitnamiLineCache {
 			line := parseLineOnScan(blc, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName)
@@ -333,6 +335,17 @@ func IsInBitnamiParse(line string, whitespacePrefix int) bool {
 
 func parseLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolvedProperties *map[string]string,
 	resolvedSecrets *map[string]ResolvedSecret, inFileName string) string {
+	line, matchFound := substituteLineOnScan(line, sortedSubstitutions, resolvedProperties, resolvedSecrets)
+	strictCheckLine(line, matchFound, inFileName)
+	return line
+}
+
+/*
+substituteLineOnScan resolves properties and secrets on the line and substitutes the first matching
+image of the substitution map; it returns the line and whether an image was substituted
+*/
+func substituteLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolvedProperties *map[string]string,
+	resolvedSecrets *map[string]ResolvedSecret) (string, bool) {
 	// resolve props and secrets first
 	pspArr := parseLineToSecrets(line)
 	for _, psp := range pspArr {
@@ -423,13 +436,62 @@ func parseLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolve
 		}
 	}
 
-	// strict mode: if line has an image tag, but no matching key found in substitution map, exit process with error code
+	return line, matchFound
+}
+
+/*
+strictCheckLine - strict mode: if line has an image tag, but no matching key found in substitution map,
+exit process with error code
+*/
+func strictCheckLine(line string, matchFound bool, inFileName string) {
 	re := regexp.MustCompile(`(?i)^\s*image:`)
-	if !matchFound && parseMode == "strict" && re.MatchString(line) {
-		fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and cannot find artifact in substitution map: \n\t" + strings.TrimSpace(line))
-		os.Exit(1)
+	if !matchFound && isStrictParse() && re.MatchString(line) {
+		failStrictParse(inFileName, line)
 	}
-	return line
+}
+
+// failStrictParse ends the run as strict parse ends it: the named line, trimmed, on stdout, exit 1
+func failStrictParse(inFileName string, namedLine string) {
+	fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and cannot find artifact in substitution map: \n\t" + strings.TrimSpace(namedLine))
+	os.Exit(1)
+}
+
+// isStrictParse is true when the parse mode is strict, in any case
+func isStrictParse() bool {
+	return strings.EqualFold(parseMode, "strict")
+}
+
+// isImageBlockHeader is true for the key image: with no value (the header of an image block)
+func isImageBlockHeader(line string) bool {
+	return strings.TrimSpace(line) == "image:"
+}
+
+/*
+parseStrictImageBlock parses, under strict mode, an image block that the block parser did not claim.
+The header is substituted but not checked on its own; every other line is substituted and checked as
+today. The block then fails as a whole when it has a repository: line and nothing in it matched, or
+when the block parser refused it (refused: the list has no digest for the image the block names).
+*/
+func parseStrictImageBlock(bitnamiLineCache *[]string, refused bool, sortedSubstitutions *[]KeyValueSorted,
+	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) []string {
+	parsedLines := []string{}
+	anyMatch := false
+	repositoryLine := ""
+	for i, blc := range *bitnamiLineCache {
+		line, matchFound := substituteLineOnScan(blc, sortedSubstitutions, resolvedProperties, resolvedSecrets)
+		if i > 0 {
+			strictCheckLine(line, matchFound, inFileName)
+			anyMatch = anyMatch || matchFound
+			if len(repositoryLine) == 0 && strings.HasPrefix(strings.TrimSpace(blc), "repository:") {
+				repositoryLine = blc
+			}
+		}
+		parsedLines = append(parsedLines, line)
+	}
+	if len(repositoryLine) > 0 && (!anyMatch || refused) {
+		failStrictParse(inFileName, repositoryLine)
+	}
+	return parsedLines
 }
 
 /*

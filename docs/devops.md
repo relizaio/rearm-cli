@@ -203,10 +203,10 @@ docker run --rm \
 - **--namespace** - Specific namespace for replace tagging (optional)
 - **--product** - UUID of the product, or its name when it is unique among the org's active components and products (case-insensitive; unknown or ambiguous names error); needs `--version` or `--env` (optional)
 - **--version** - Exact product version for which to generate tags (optional; with `--product`, either this or `--env`)
-- **--defsource** - Source file for definitions, e.g. output of helm template command (optional)
+- **--defsource** - Source file for definitions, e.g. output of helm template command (optional). It narrows the replacements to the images found in that file; it does not check them.
 - **--type** - Type of source tags file: cyclonedx (default) or text
 - **--provenance** - Enable/disable adding provenance metadata to beginning of outfile (optional, default true)
-- **--parsemode** - Parse mode: extended (default), simple (only image tags), or strict (fail if artifact not found)
+- **--parsemode** - Parse mode: extended (default), simple (only image tags), or strict: the run fails when a line with the key `image:`, or an `image:` block with a `repository:` line, names an image the tag source does not list. Strict reads the input file only, stops at the first such line, and does not look at keys of other names or at list items (`- image:`).
 - **--fordiff** - Resolve secrets by timestamp instead of sealed value; disables provenance (optional, default false)
 - **--resolveprops** - Resolve instance properties and secrets from ReARM (optional, default false)
 - **--usenamespaceproduct** - Use namespace and product for prop resolution (optional, default false)
