@@ -1,0 +1,26 @@
+a:
+  image:
+    repository: taleodor/mafia-express
+    tag: latest
+b:
+  image:
+    repository: "taleodor/mafia-vue"
+    tag: '1.0'  # pinned by ReARM
+c:
+  image:
+    repository: redis
+    tag: 6
+d:
+  image:
+    repository: library/redis
+    tag:
+e:
+  image:
+    pullPolicy: IfNotPresent
+    repository: docker.io/library/redis
+    tag: null
+f:
+  image:
+    repository: index.docker.io/taleodor/mafia-vue
+    tag:  # set by the pipeline
+last: 1

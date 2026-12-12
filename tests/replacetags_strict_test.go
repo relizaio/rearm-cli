@@ -278,8 +278,8 @@ func TestReplaceTagsStrictListedLayoutsPass(t *testing.T) {
 
 // strictEndTexts are the texts the fixtures of T-4758 and T-4759 give when the run passes
 var strictEndTexts = map[string]string{
-	"values_strict_end_sibling.yaml":      "api:\n  image:\n    " + strictRefExpress + "\n    tag: latest\n  git:\n    repository: example/unknown\n",
-	"values_strict_end_top.yaml":          "api:\n  image:\n    " + strictRefExpress + "\n    tag: latest\nchart:\n  repository: example/unknown\n",
+	"values_strict_end_sibling.yaml":      "api:\n  image:\n    repository: taleodor/mafia-express\n    tag: \"21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d\"\n  git:\n    repository: example/unknown\n",
+	"values_strict_end_top.yaml":          "api:\n  image:\n    repository: taleodor/mafia-express\n    tag: \"21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d\"\nchart:\n  repository: example/unknown\n",
 	"values_strict_end_sibling_four.yaml": "api:\n    image:\n        " + strictRefExpress + "\n        tag: latest\n    git:\n        repository: example/unknown\n",
 	"values_strict_end_top_four.yaml":     "api:\n    image:\n        " + strictRefExpress + "\n        tag: latest\nchart:\n    repository: example/unknown\n",
 	"values_strict_end_same_indent.yaml":  "svc:\n  image:\n  repository: example/unknown\n",

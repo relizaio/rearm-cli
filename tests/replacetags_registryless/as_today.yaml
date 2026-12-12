@@ -1,0 +1,65 @@
+case_a:
+  image:
+    repository: example/unknown
+    tag: "1.0"
+case_b:
+  image:
+    repository: team/app
+    tag: "1.0"
+case_c:
+  image:
+    repository: registry.example.com/team/app
+    pullPolicy: Always
+case_d:
+  image:
+    repository: registry.example.com/team/app:1.9
+    tag: ""
+case_e:
+  image:
+    repository: example/nodigest
+    tag: "1.0"
+case_f:
+  image:
+    repository: example/upper
+    tag: "1.0"
+case_g:
+  image:
+    repository: example/twice
+    tag: "1.0"
+case_h:
+  image:
+    repository: "{{ .Values.global.repository }}"
+    tag: "1.0"
+case_i:
+  image:
+    repository: registry.example.com/team/app
+    tag: $RELIZA{PROPERTY.apptag:1.0}
+case_j:
+  image:
+    repository: example/notag
+    tag: ""
+case_k:
+  image:
+    repository: registry.example.com/team/app
+    pullSecrets:
+      - name: regcred
+    tag: "1.0"
+case_l:
+  image:
+    repository: registry.example.com/team/app
+
+    tag: "1.0"
+case_m:
+  image: {repository: example/same, tag: "1.0"}
+case_n:
+  initImage:
+    repository: registry.example.com/team/app
+    tag: "1.0"
+case_o:
+  image:
+    repository: example/odd
+    tag: "1.0"
+case_p:
+  image:  # the cache
+    repository: registry.example.com/team/app
+    tag: "1.0"

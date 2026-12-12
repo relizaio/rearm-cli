@@ -143,6 +143,9 @@ func parseBitnamiLines(bitnamiLineCache *[]string, sortedSubstitutions *[]KeyVal
 	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) *[]string {
 	parsedLines, isBitnami := validateAndParseBitnamiLines(bitnamiLineCache, sortedSubstitutions)
 	if !isBitnami {
+		if plan, claimed := registrylessImageBlock(*bitnamiLineCache, sortedSubstitutions); claimed {
+			return writeRegistrylessImageBlock(*bitnamiLineCache, plan, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName)
+		}
 		if parsedLines == nil && isStrictParse() && isImageBlockHeader((*bitnamiLineCache)[0]) {
 			// strict: a block shaped as a split image that the list has no digest for
 			failStrictParse(inFileName, firstRepositoryLine(*bitnamiLineCache))
@@ -322,6 +325,302 @@ func isImageMatchingSubstitutionKey(image string, substKey string) bool {
 	substKeyMatch := strings.Replace(substKey, "docker.io/library/", "", 1)
 	substKeyMatch = strings.Replace(substKeyMatch, "docker.io/", "", 1)
 	return (imageMatch == substKeyMatch)
+}
+
+/*
+The registry-less image block, the layout helm create writes: a bare image: header over a block with one
+repository: line, one tag: line, at most one digest: or sha: line and no registry: line. The block is
+claimed when its repository value and the usable entries of the list are one image name by
+ParseImageReference and those entries give one tag and digest. The repository: line is then kept as the
+chart wrote it and the tag: line gets "tag@digest"; with a digest: or sha: line, the tag and the digest
+go to their own lines. Every value written is in double quotes, and only after repository, a colon and
+the new tag text (and the digest) parse to the block's name and the entry's digest. Any other block is
+not claimed and is handled as before, in every parse mode.
+*/
+
+// registrylessLineKind is what the registry-less block form does with one line of a claimed block
+type registrylessLineKind int
+
+const (
+	registrylessLineCopied  registrylessLineKind = iota // the line as it is
+	registrylessLineWritten                             // the text of the plan
+	registrylessLineOther                               // the line path, as for a line outside a block
+)
+
+// registrylessLine is the plan for one line of a claimed block
+type registrylessLine struct {
+	kind registrylessLineKind
+	text string
+}
+
+// the keys the registry-less block form reads
+const (
+	registrylessKeyImage      = "image"
+	registrylessKeyRegistry   = "registry"
+	registrylessKeyRepository = "repository"
+	registrylessKeyTag        = "tag"
+	registrylessKeyDigest     = "digest"
+	registrylessKeySha        = "sha"
+)
+
+const (
+	registrylessDoubleQuote    = `"`
+	registrylessSingleQuote    = `'`
+	registrylessBackslash      = `\`
+	registrylessComment        = "#"
+	registrylessBlank          = " "
+	registrylessIndentation    = " \t"
+	registrylessTab            = "\t"
+	registrylessDigestPrefix   = "sha256:"
+	registrylessTagMaxBytes    = 256
+	registrylessDigestMaxBytes = 128
+)
+
+// registrylessNullValues are the plain values that read as empty
+var registrylessNullValues = map[string]bool{"null": true, "Null": true, "NULL": true, "~": true}
+
+// registrylessBlockKeys are the keys whose lines the form reads; a line of any other key takes the line path
+var registrylessBlockKeys = []string{registrylessKeyRegistry, registrylessKeyRepository, registrylessKeyTag, registrylessKeyDigest, registrylessKeySha}
+
+var (
+	registrylessTagValueRe     = regexp.MustCompile(`^[A-Za-z0-9_.:@-]+$`)
+	registrylessDigestValueRe  = regexp.MustCompile(`^[A-Za-z0-9:]+$`)
+	registrylessUsableDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// registrylessValue is the readable value of a key line: the value without its quotes, and its comment
+type registrylessValue struct {
+	value   string // empty for every empty form
+	comment string // from the # on; empty when the line has no comment
+}
+
+// registrylessKeyLine is a key line of the block the form reads
+type registrylessKeyLine struct {
+	index  int    // the line's place in the block
+	prefix string // the line up to and including the key's colon
+	value  registrylessValue
+}
+
+/*
+registrylessImageBlock decides whether the form claims a gathered block and returns, when it does, the
+plan for each of its lines (the header first)
+*/
+func registrylessImageBlock(lines []string, sortedSubstitutions *[]KeyValueSorted) ([]registrylessLine, bool) {
+	if len(lines) == 0 || !isImageBlockHeader(lines[0]) {
+		return nil, false
+	}
+	keyLines := map[string]registrylessKeyLine{}
+	for i := 1; i < len(lines); i++ {
+		text := strings.TrimLeft(lines[i], registrylessIndentation)
+		if strings.HasPrefix(text, registrylessKeyImage+":") {
+			return nil, false
+		}
+		key, isKeyLine := registrylessLineKey(text)
+		if !isKeyLine {
+			continue
+		}
+		if key == registrylessKeyRegistry || strings.Contains(lines[i], registrylessTab) {
+			return nil, false
+		}
+		if _, seen := keyLines[key]; seen {
+			return nil, false
+		}
+		value, readable := readRegistrylessValue(text[len(key)+1:])
+		if !readable || !isRegistrylessValueAccepted(key, value.value) {
+			return nil, false
+		}
+		indent := len(lines[i]) - len(text)
+		keyLines[key] = registrylessKeyLine{index: i, prefix: lines[i][:indent+len(key)+1], value: value}
+	}
+	repository, hasRepository := keyLines[registrylessKeyRepository]
+	tag, hasTag := keyLines[registrylessKeyTag]
+	digest, hasDigest := keyLines[registrylessKeyDigest]
+	sha, hasSha := keyLines[registrylessKeySha]
+	if !hasRepository || !hasTag || (hasDigest && hasSha) {
+		return nil, false
+	}
+	blockRef, _ := ParseImageReference(repository.value.value)
+	answerTag, answerDigest, answered := registrylessAnswer(blockRef.Name, sortedSubstitutions)
+	if !answered {
+		return nil, false
+	}
+
+	plan := make([]registrylessLine, len(lines))
+	plan[0] = registrylessLine{kind: registrylessLineCopied}
+	for i := 1; i < len(lines); i++ {
+		plan[i] = registrylessLine{kind: registrylessLineOther}
+	}
+	plan[repository.index] = registrylessLine{kind: registrylessLineCopied}
+
+	newTag := answerTag
+	var join string
+	if !hasDigest && !hasSha {
+		if newTag == "" {
+			newTag = registrylessChartTag(tag.value.value)
+		}
+		if newTag == "" {
+			return nil, false
+		}
+		join = repository.value.value + ":" + newTag + "@" + answerDigest
+		plan[tag.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(tag, newTag+"@"+answerDigest)}
+	} else {
+		if newTag == "" {
+			newTag = tag.value.value
+			plan[tag.index] = registrylessLine{kind: registrylessLineCopied}
+		} else {
+			plan[tag.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(tag, newTag)}
+		}
+		join = repository.value.value + "@" + answerDigest
+		if newTag != "" {
+			join = repository.value.value + ":" + newTag + "@" + answerDigest
+		}
+		if hasDigest {
+			plan[digest.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(digest, answerDigest)}
+		} else {
+			plan[sha.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(sha, strings.TrimPrefix(answerDigest, registrylessDigestPrefix))}
+		}
+	}
+	if joined, ok := ParseImageReference(join); !ok || joined.Name != blockRef.Name || joined.Digest != answerDigest {
+		return nil, false
+	}
+	return plan, true
+}
+
+// writeRegistrylessImageBlock writes a claimed block by its plan; the other lines take the line path
+func writeRegistrylessImageBlock(lines []string, plan []registrylessLine, sortedSubstitutions *[]KeyValueSorted,
+	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) *[]string {
+	written := make([]string, 0, len(lines))
+	for i, line := range lines {
+		switch plan[i].kind {
+		case registrylessLineWritten:
+			written = append(written, plan[i].text)
+		case registrylessLineOther:
+			written = append(written, parseLineOnScan(line, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName))
+		default:
+			written = append(written, line)
+		}
+	}
+	return &written
+}
+
+// registrylessLineKey is the key of a block line (its text after the indentation) when it is one the form reads
+func registrylessLineKey(text string) (string, bool) {
+	for _, key := range registrylessBlockKeys {
+		rest, found := strings.CutPrefix(text, key+":")
+		if found && (rest == "" || strings.HasPrefix(rest, registrylessBlank) || strings.HasPrefix(rest, registrylessTab)) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+/*
+readRegistrylessValue reads the text after a key's colon: nothing or blanks, blanks and a comment, or one
+blank or more, a value (plain up to the next blank, in double quotes without a backslash, or in single
+quotes), then nothing, blanks, or blanks and a comment. A plain null spelling and an empty quoted value
+are empty.
+*/
+func readRegistrylessValue(rest string) (registrylessValue, bool) {
+	text := strings.TrimLeft(rest, registrylessBlank)
+	if text == "" {
+		return registrylessValue{}, true
+	}
+	if strings.HasPrefix(text, registrylessComment) {
+		return registrylessValue{comment: text}, true
+	}
+	var value, after string
+	switch {
+	case strings.HasPrefix(text, registrylessDoubleQuote), strings.HasPrefix(text, registrylessSingleQuote):
+		quote := text[:1]
+		closing := strings.Index(text[1:], quote)
+		if closing < 0 {
+			return registrylessValue{}, false
+		}
+		value, after = text[1:1+closing], text[2+closing:]
+		if quote == registrylessDoubleQuote && strings.Contains(value, registrylessBackslash) {
+			return registrylessValue{}, false
+		}
+	default:
+		value = text
+		if blank := strings.Index(text, registrylessBlank); blank >= 0 {
+			value, after = text[:blank], text[blank:]
+		}
+		if registrylessNullValues[value] {
+			value = ""
+		}
+	}
+	if after == "" {
+		return registrylessValue{value: value}, true
+	}
+	if !strings.HasPrefix(after, registrylessBlank) {
+		return registrylessValue{}, false
+	}
+	trailing := strings.TrimLeft(after, registrylessBlank)
+	if trailing == "" {
+		return registrylessValue{value: value}, true
+	}
+	if !strings.HasPrefix(trailing, registrylessComment) {
+		return registrylessValue{}, false
+	}
+	return registrylessValue{value: value, comment: trailing}, true
+}
+
+// isRegistrylessValueAccepted is true when a key's value (quotes taken off) is one the form reads
+func isRegistrylessValueAccepted(key string, value string) bool {
+	switch key {
+	case registrylessKeyRepository:
+		ref, ok := ParseImageReference(value)
+		return ok && ref.Tag == "" && ref.Digest == ""
+	case registrylessKeyTag:
+		return value == "" || (len(value) <= registrylessTagMaxBytes && registrylessTagValueRe.MatchString(value))
+	case registrylessKeyDigest, registrylessKeySha:
+		return value == "" || (len(value) <= registrylessDigestMaxBytes && registrylessDigestValueRe.MatchString(value))
+	}
+	return false
+}
+
+// registrylessChartTag is the chart's own tag: the tag value before its first @ when that text is a tag, else empty
+func registrylessChartTag(tagValue string) string {
+	chartTag, _, _ := strings.Cut(tagValue, "@")
+	if !imageReferenceTagRe.MatchString(chartTag) {
+		return ""
+	}
+	return chartTag
+}
+
+/*
+registrylessAnswer is the tag and digest the list gives for an image name: the entries whose own registry
+and image parse to the name, kept when usable, must all agree; otherwise there is no answer
+*/
+func registrylessAnswer(name string, sortedSubstitutions *[]KeyValueSorted) (string, string, bool) {
+	answered := false
+	var tag, digest string
+	for _, kvs := range *sortedSubstitutions {
+		entry, ok := ParseImageReference(kvs.Value.Registry + "/" + kvs.Value.Image)
+		if !ok || entry.Tag != "" || entry.Digest != "" || entry.Name != name || !isRegistrylessEntryUsable(kvs.Value) {
+			continue
+		}
+		if !answered {
+			tag, digest, answered = kvs.Value.Tag, kvs.Value.Digest, true
+		} else if kvs.Value.Tag != tag || kvs.Value.Digest != digest {
+			return "", "", false
+		}
+	}
+	return tag, digest, answered
+}
+
+// isRegistrylessEntryUsable is true when an entry's digest is sha256 in lower-case hex and its tag is empty or a tag
+func isRegistrylessEntryUsable(subst Substitution) bool {
+	return registrylessUsableDigestRe.MatchString(subst.Digest) && (subst.Tag == "" || imageReferenceTagRe.MatchString(subst.Tag))
+}
+
+// registrylessWrittenLine is a key line with a new value in double quotes, its comment kept
+func registrylessWrittenLine(keyLine registrylessKeyLine, value string) string {
+	line := keyLine.prefix + registrylessBlank + registrylessDoubleQuote + value + registrylessDoubleQuote
+	if keyLine.value.comment != "" {
+		line += registrylessBlank + keyLine.value.comment
+	}
+	return line
 }
 
 /*

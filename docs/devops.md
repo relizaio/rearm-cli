@@ -221,6 +221,29 @@ docker run --rm \
 
 To resolve secrets and properties from instances, set `--resolveprops` to true. In the templated file, properties are defined as `$RELIZA{PROPERTY.property_key}` (with optional default: `$RELIZA{PROPERTY.property_key:default_value}`), and secrets as `$RELIZA{SECRET.secret_key}` or `$RELIZA{PLAINSECRET.secret_key}`.
 
+**Values layouts:**
+
+For a Helm values file, replacetags looks for images it knows from ReARM in these layouts:
+
+| Layout | What is written |
+|---|---|
+| One value: `image: name:tag`, or (extended mode) any key whose value ends with the image name | The whole reference, `registry/name:tag@digest`, in place of the value |
+| A block `image:` with `registry:`, `repository:`, `tag:` and `digest:` (or `sha:`) | Registry and repository as ReARM has them, the tag, and the digest in `digest:` (its hex part in `sha:`) |
+| A block `image:` with `registry:`, `repository:` and `tag:` | Registry and repository as ReARM has them, and `tag: tag@digest` (the digest alone when ReARM has no tag) |
+| A block `image:` with `repository:` and `tag:` and no `registry:` (what `helm create` writes) | `repository:` is kept; `tag: "tag@digest"`. With a `digest:` or `sha:` line in the block: `tag: "tag"` and the digest on that line |
+
+The last layout is matched by image name: the repository in the values file and the image in ReARM must be the same name (`nginx`, `library/nginx` and `docker.io/library/nginx` are one name; `team/app` and `registry.example.com/team/app` are not). An image ReARM does not know is left as it is.
+
+Not understood as a block, and handled line by line (the whole reference is written on a line that ends with the image name):
+
+- a block with `repository:` and no `tag:` line. This is right for a template that uses the repository value alone as the whole image; such a block must not have a `tag:` line;
+- a repository value that already holds a tag or a digest, a template (`{{ ... }}`) or a `$RELIZA{...}` text;
+- a registry kept under another key (for example `global.registry`);
+- an empty line or a nested map between `image:` and its `tag:` line: keep `repository:` and `tag:` directly under `image:`, before any nested key;
+- `image: {repository: ..., tag: ...}` on one line, a block under a key other than `image:`, and a block whose `image:` line carries a comment or a value.
+
+**A template that uses the repository value alone.** Some charts write `image: {{ .Values.image.repository }}` and do not use `image.tag`. The `image:` block of such a chart must not have a `tag:` line. When all three are true (the template does not use the tag; the block has a `tag:` line; the `repository:` value is a plain name with no tag or digest in it), replacetags writes tag and digest to the `tag:` line, the template does not read it, and the chart renders the image name alone, without tag and without digest: the cluster pulls `latest`, or the pull fails. replacetags does not report this in any parse mode: it reads the values file, not the template. To fix the chart, delete the unused `tag:` line (the whole reference is then written on the `repository:` line), or use the tag in the template. `devops checkimages` (15.13) refuses such a render with `NO_DIGEST_IN_REFERENCE`. CLI versions older than this layout wrote the whole reference on the `repository:` line of such a block too; before you move a CD agent from one of them, search the charts it deploys for templates that use `image.repository` without `image.tag`.
+
 ## 15.4 Retrieve Instance Properties and Secrets
 
 The `devops instprops` command retrieves specific properties and secrets for an instance from ReARM. Secrets are only returned if allowed to be read by the instance, if the instance has a sealed certificate set, and in encrypted form.

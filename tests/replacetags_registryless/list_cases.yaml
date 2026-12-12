@@ -1,0 +1,16 @@
+app:
+  image:
+    repository: registry.example.com/team/app
+    tag: "1.0"
+notag:
+  image:
+    repository: example/notag
+    tag: v7
+same:
+  image:
+    repository: example/same
+    tag: ""
+pinned:
+  image:
+    repository: example/same
+    tag: 3.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
