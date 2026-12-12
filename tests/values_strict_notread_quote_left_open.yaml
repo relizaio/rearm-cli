@@ -1,0 +1,5 @@
+svc:
+  image:
+    pullPolicy: "Always
+or not"
+    repository: example/unknown

@@ -1,0 +1,34 @@
+quoted:
+  image:
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+    tag: '1.0'
+    pullPolicy: IfNotPresent # as the chart has it
+secrets:
+  image:
+    pullSecrets:
+    - regcred
+    - name: other
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+    tag: "1.0"
+flow:
+    image:
+        debug: false
+        pullSecrets: [regcred]
+        registry: docker.io
+        repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+library:
+  image:
+    repository: redis
+    tag: "6"
+pull:
+  image:
+    imagePullPolicy: Always
+    pullSecrets:
+      - name: regcred
+    debug: true
+nested:
+  image:
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+    sidecar:
+      image:
+        repository: docker.io/taleodor/mafia-vue:21.08.10@sha256:daa1335d480d9786f9dc1383727ea67b8c141f07ac464cc65afd11db7cff7153

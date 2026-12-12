@@ -1,0 +1,4 @@
+svc:
+  image:
+    repository: example/unknown
+    tag: "taleodor/mafia-express:1"

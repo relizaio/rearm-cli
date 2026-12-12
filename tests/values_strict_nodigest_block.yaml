@@ -1,0 +1,5 @@
+svc:
+  image:
+    registry: docker.io
+    repository: example/nodigest
+    tag: latest

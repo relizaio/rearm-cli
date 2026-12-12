@@ -1,0 +1,34 @@
+quoted:
+  image:
+    repository: taleodor/mafia-express
+    tag: '1.0'
+    pullPolicy: IfNotPresent # as the chart has it
+secrets:
+  image:
+    pullSecrets:
+    - regcred
+    - name: other
+    repository: taleodor/mafia-express
+    tag: "1.0"
+flow:
+    image:
+        debug: false
+        pullSecrets: [regcred]
+        registry: docker.io
+        repository: taleodor/mafia-express
+library:
+  image:
+    repository: redis
+    tag: "6"
+pull:
+  image:
+    imagePullPolicy: Always
+    pullSecrets:
+      - name: regcred
+    debug: true
+nested:
+  image:
+    repository: taleodor/mafia-express
+    sidecar:
+      image:
+        repository: taleodor/mafia-vue
