@@ -18,6 +18,8 @@ Base Command: `devops`
 9. [List Product Feature Sets on an Instance Plan](#159-list-product-feature-sets-on-an-instance-plan)
 10. [Switch Product Feature Set on an Instance](#1510-switch-product-feature-set-on-an-instance)
 11. [Version Feature Set on a Product](#1511-version-feature-set-on-a-product)
+12. [Report Deployment Failures From a CD Agent](#1512-report-deployment-failures-from-a-cd-agent)
+13. [Check the Images of a Rendered Chart](#1513-check-the-images-of-a-rendered-chart)
 
 ---
 
@@ -522,3 +524,75 @@ rearm devops instevent -i $APIKEYID -k $APIKEY \
 **Resolution:** there is no explicit "resolved" event. ReARM infers resolution from silence — a failure that stops being re-reported is treated as fixed and ages out. Report a live failure on every reconcile for as long as it persists.
 
 **Output:** JSON with `status` and the count of `accepted` events.
+
+## 15.13 Check the Images of a Rendered Chart
+
+The `devops checkimages` command reads rendered Kubernetes manifests (the output of `helm template`) and checks every container image in them against the images ReARM lists. An image passes only when ReARM lists its name **and** the rendered reference carries the digest ReARM lists for it. A known name with another digest, or with a tag only, fails. The command changes nothing: it reads the manifests and the list and prints a result.
+
+```bash
+helm template my-release ./chart -f values.yaml --namespace my-namespace | \
+docker run --rm -i registry.relizahub.com/library/rearm-cli \
+    devops checkimages \
+    -i instance_api_id \
+    -k instance_api_key \
+    --namespace my-namespace \
+    --rendered -
+```
+
+**Flags:**
+- **--rendered** - File with the rendered manifests, or `-` for standard input (required). The rendered text can hold resolved secrets: the command only reads it and prints none of it except image references and object names.
+- **--format** - `text` (default) or `json`
+- **--passthrough** - After a pass, write the manifests to stdout exactly as they were read; write no manifest when the check fails or cannot run. Needs `--resultfile`. Made for a Helm post-renderer.
+- **--resultfile** - With `--passthrough`: the file the result is written to. It must not exist: the command creates it and never overwrites a file.
+- **--tagsource**, **--type** - Take the list from a CycloneDX or text file instead of ReARM
+- **--product** with **--version** or **--env** - Take the list of a product release
+- **--instance**, **--instanceuri**, **--revision**, **--statetype**, **--namespace** - Take the list of an instance, as in `devops replacetags`. With an instance or cluster API key and none of the source flags, the key's own instance is used.
+
+Name exactly one source of the list.
+
+**What a pass means.** A pass vouches for the bytes the command read, and for nothing else. A chart can render differently from one run to the next: it can ask the cluster with `lookup`, look at the cluster's capabilities, tell an install from an upgrade, or use a random value or the time. So a pass on the output of `helm template` does not prove what a later `helm install` or `helm upgrade` of the same chart applies. To gate a deployment, check the manifests that are applied: let Helm give them to the command as its post-renderer (below), or apply exactly the text that was checked. Every JSON result carries `inputBytes` and `inputSha256`, the length and the SHA-256 of the bytes read, so that you can compare them with the bytes you apply.
+
+**Passing the manifests on.** With `--passthrough --resultfile <file>` the command reads the manifests, checks them, and after a pass writes them to stdout byte for byte; the result goes to the file. When the check fails (exit 3) or cannot run (exit 1 or 2) no manifest is written, so nothing can be applied by mistake.
+
+```bash
+helm template my-release ./chart -f values.yaml --namespace my-namespace | \
+rearm devops checkimages -i instance_api_id -k instance_api_key \
+    --namespace my-namespace --rendered - \
+    --passthrough --resultfile result.txt > checked.yaml
+```
+
+Go by the exit code: `checked.yaml` holds the manifests only when the command ended with 0.
+
+This is the form a Helm post-renderer needs: Helm gives the post-renderer the manifests it is about to apply, and applies what the post-renderer writes. Helm 4 runs a post-renderer as a plugin of type `postrenderer/v1`: point the plugin's command at `rearm` with the arguments `devops checkimages --rendered - --passthrough`, give `--resultfile` and `--namespace` as post-renderer arguments or as the environment variables `REARM_RESULTFILE` and `REARM_NAMESPACE`, and give the credentials as environment variables of the Helm process (`REARM_URI`, `REARM_APIKEYID`, `REARM_APIKEY`). Helm 4 passes a chart's hooks to the post-renderer together with its other templates; Helm 3 does not pass hooks. The files of a chart's `crds/` directory do not go through a post-renderer: check them separately, or install with `--skip-crds`.
+
+**What is read.** Every `image` of the lists `containers`, `initContainers` and `ephemeralContainers`, and `image.reference` of `volumes`, wherever they appear in a document: Pods, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, the items of a List, and custom resources that embed a pod template. Hooks and sub-charts are part of the rendered output and are read. The command goes by these field names, not by the kind of the object, so it also reads them in an object that describes pods without being one, such as an admission policy.
+
+**Policy objects and patterns.** An admission policy can hold a container list as a pattern, for example a Kyverno `validate` pattern with `image: "!*:latest"`. In an object that is not a Pod, PodTemplate, ReplicationController, Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or CronJob, an `image` value that holds a wildcard or an operator (one of `*`, `?`, `!`, `|`, `&`, `<`, `>`) and none of `{`, `}`, `$` is taken as a pattern, not as an image: it is counted in `patternsNotChecked` and not checked. No container runtime can pull such a text. In a Pod or one of the workloads named above the same text fails as `BAD_REFERENCE`. A plain image reference in a policy is checked like any other image, whether it is an exact-match pattern (`image: nginx`) or a container the policy adds: list the image on ReARM with its digest, or write the rule another way (with a wildcard, or as a condition instead of a pattern). There is no flag to skip an object.
+
+**What is not read.** An image in a custom resource field of another name (for example `spec.image` of an operator's resource), an image named inside a ConfigMap, an argument or an environment variable, and anything an operator, a controller or an admission webhook starts or changes at run time. The check covers what is rendered, as rendered.
+
+**Names.** `redis`, `docker.io/redis` and `docker.io/library/redis` are the same image; a registry is compared without regard to case; a registry port is part of the name. The tag is not compared: the digest decides. Only `sha256` digests are accepted. When ReARM lists one image name with several digests (two releases in one namespace), any of them passes. When one release's image is recorded with several SHA-256 digests, the first is the one compared, which is the one `devops replacetags` writes.
+
+**Third-party images** are checked like your own: register them on ReARM so that they are in the list with their digest. There is no allow-list. A chart whose templates cannot render an image with a digest fails this check.
+
+**Reasons.** Each failing image is reported with one reason:
+
+| Reason | Meaning |
+|---|---|
+| `NOT_IN_OBOM` | ReARM does not list this image name |
+| `NO_DIGEST_IN_REFERENCE` | the rendered reference has a tag only, or neither tag nor digest |
+| `DIGEST_MISMATCH` | the rendered digest is not one ReARM lists for this name |
+| `OBOM_HAS_NO_DIGEST` | ReARM lists the name without a digest |
+| `UNSUPPORTED_DIGEST` | the rendered digest is not `sha256:` and 64 lower-case hexadecimal characters |
+| `BAD_REFERENCE` | the image field is empty or is not an image reference (for example text of a template that was not resolved). A pattern in a policy object is not a failure, see "Policy objects and patterns" |
+| `UNREADABLE_DOCUMENT` | a document of the input could not be read as YAML; the check does not pass what it cannot read |
+
+**Output.** With `--format json` one line on stdout:
+
+```json
+{"formatVersion":1,"kind":"IMAGE_CHECK","result":"FAILED","listSource":"KEY_INSTANCE","inputBytes":1873,"inputSha256":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","documents":1,"images":2,"containersWithoutImage":0,"patternsNotChecked":0,"obomEntries":7,"obomEntriesUnusable":0,"failed":1,"failuresListed":1,"failures":[{"reason":"NOT_IN_OBOM","image":"docker.io/library/busybox:1.36","obomDigests":[],"document":1,"objectKind":"Deployment","objectNamespace":"shop","objectName":"web","path":"spec.template.spec.initContainers[0]","container":"wait"}]}
+```
+
+Every key is always present. `failures` lists at most 100 failures (`failed` is the whole count); texts taken from the manifests are cut (an image at 256 bytes) and made printable. Within format version 1 keys may be added; none is changed or removed. `containersWithoutImage` counts container entries that have no `image` field, and `patternsNotChecked` counts patterns (see above); they are not failures. In the JSON form the characters `<`, `>` and `&` of a text are written as `\u003c`, `\u003e` and `\u0026`; a JSON parser returns the characters themselves. `inputBytes` and `inputSha256` are the length and the SHA-256 of the bytes read (the two values in the sample are examples); the text form does not show them.
+
+**Exit codes:** 0 passed (also when the documents hold no image); 3 failed, the result is written and names every failing image; 2 a flag is missing or wrong; 1 the check could not run (the input or the list could not be read, the input holds no document at all, or the input is over 64 MiB or 10000 documents). Only with 0 and 3 is there a result: on stdout, or with `--passthrough` in the result file. An empty input is not a pass.
