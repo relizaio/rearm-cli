@@ -1,0 +1,17 @@
+api:
+  image:
+    repository: taleodor/mafia-express
+    tag: latest
+  replicas: 1
+ui:
+  image:
+    pullPolicy: Always
+  port: 80
+cache:
+  image:
+    registry: docker.io
+    repository: library/redis
+    tag: latest
+    digest: ""
+worker:
+  image: taleodor/mafia-vue:latest

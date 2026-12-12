@@ -1,0 +1,2 @@
+svc:
+  image: example/unknown:1.0
