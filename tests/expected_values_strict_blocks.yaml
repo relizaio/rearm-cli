@@ -1,7 +1,7 @@
 api:
   image:
-    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
-    tag: latest
+    repository: taleodor/mafia-express
+    tag: "21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d"
   replicas: 1
 ui:
   image:

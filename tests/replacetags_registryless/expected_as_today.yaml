@@ -1,0 +1,65 @@
+case_a:
+  image:
+    repository: example/unknown
+    tag: "1.0"
+case_b:
+  image:
+    repository: team/app
+    tag: "1.0"
+case_c:
+  image:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    pullPolicy: Always
+case_d:
+  image:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    tag: ""
+case_e:
+  image:
+    repository: docker.io/example/nodigest:1.0
+    tag: "1.0"
+case_f:
+  image:
+    repository: docker.io/example/upper:1.0@sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    tag: "1.0"
+case_g:
+  image:
+    repository: docker.io/example/twice:1.26@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    tag: "1.0"
+case_h:
+  image:
+    repository: "{{ .Values.global.repository }}"
+    tag: "1.0"
+case_i:
+  image:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    tag: 1.0
+case_j:
+  image:
+    repository: docker.io/example/notag@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    tag: ""
+case_k:
+  image:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    pullSecrets:
+      - name: regcred
+    tag: "1.0"
+case_l:
+  image:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+    tag: "1.0"
+case_m:
+  image: {repository: example/same, tag: "1.0"}
+case_n:
+  initImage:
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    tag: "1.0"
+case_o:
+  image:
+    repository: docker.io/example/odd:a"b@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    tag: "1.0"
+case_p:
+  image:  # the cache
+    repository: registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    tag: "1.0"

@@ -1,0 +1,22 @@
+api:
+  image:
+    repository: taleodor/mafia-express
+    tag: "21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d"
+  replicas: 1
+ui:
+  image:
+    pullPolicy: Always
+  port: 80
+cache:
+  image:
+    registry: docker.io
+    repository: library/redis
+    tag: 6.2.4
+    digest: sha256:7e2c6181ad5c425443b56c7c73a9cd6df24a122345847d1ea9bb86a5afc76325
+store:
+  image:
+    registry: docker.io
+    repository: library/redis
+    tag: 6.2.4@sha256:7e2c6181ad5c425443b56c7c73a9cd6df24a122345847d1ea9bb86a5afc76325
+worker:
+  image: docker.io/taleodor/mafia-vue:21.08.10@sha256:daa1335d480d9786f9dc1383727ea67b8c141f07ac464cc65afd11db7cff7153
