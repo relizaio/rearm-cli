@@ -93,6 +93,19 @@ func newBarredNotice(session string) *barredNotice {
 	return n
 }
 
+// programmaticRefusal is the sentence the programmatic endpoint of a server older than the notice answers with
+// for a root field it does not serve; it comes before schema validation, so it replaces the FieldUndefined error.
+const programmaticRefusal = "not available on the programmatic endpoint"
+
+// barredQueryUnknown says whether an error is an older server's answer to the notice query: the schema's
+// FieldUndefined validation error or the programmatic endpoint's refusal, either one naming the query.
+func barredQueryUnknown(err error) bool {
+	if !strings.Contains(err.Error(), barredQuery) {
+		return false
+	}
+	return isFieldUndefinedError(err) || strings.Contains(strings.ToLower(err.Error()), programmaticRefusal)
+}
+
 // due says whether a wait asks at this poll: at the first poll without an offer, then at most every 5 minutes.
 func (n *barredNotice) due(now time.Time) bool {
 	return !barredQueryOff && (!n.asked || now.Sub(n.askedAt) >= barredEvery)
@@ -107,7 +120,7 @@ func (n *barredNotice) read(r barredReader, board string, roles []string, now ti
 	n.asked, n.askedAt = true, now
 	entries, err := r.barred(n.session, board, roles)
 	if err != nil {
-		if isFieldUndefinedError(err) && strings.Contains(err.Error(), barredQuery) {
+		if barredQueryUnknown(err) {
 			barredQueryOff = true
 			return
 		}
