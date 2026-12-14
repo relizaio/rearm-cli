@@ -87,6 +87,10 @@ type agentSessionState struct {
 	// whichever instance the CLI's credentials pointed at when it was read, and its uuid names it on every
 	// instance, so a code session on another instance resolves here by its uuid like the board session.
 	AgentUuid string `json:"agentUuid,omitempty"`
+	// The queued tasks the same-agent rule keeps from this session that it has been told of (task TPF-392,
+	// design TPF-390 3.4): task uuid to the lastSignOffAt it was told for. An entry is told again when its
+	// lastSignOffAt changes; the map holds only the tasks of the latest answer.
+	BarredTold map[string]string `json:"barredTold,omitempty"`
 }
 
 // agentIdentityState is what the `agent git` helpers keep per AGENT rather than per session (task RD5-2):
