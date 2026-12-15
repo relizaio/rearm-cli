@@ -453,6 +453,7 @@ Flags stand for:
 - **--belongsto** - only SBOMs that belong to `DELIVERABLE`, `RELEASE` or `SCE` (default: all).
 - **--excludecoveragetypes** - SBOM coverage types to leave out, comma-separated or repeated: `DEV`, `TEST`, `BUILD_TIME` (default all three, as the dialog); `none` leaves nothing out.
 - **--excludefilecomponents** - leave components of type file out of the merged BOM (default `false`).
+- **--includedevclassified** - include components the organization classified as development tools, on the component or by an SBOM rule (default `false`: they are left out of every media type). Sends `includeDevClassifiedComponents: true`; needs a server that has the argument.
 - **--mediatype** - `JSON` (default), `CSV` or `EXCEL`. `EXCEL` needs `--outfile`.
 - **--includesupportmetadata** - include the support-status metadata (default `false`); refused where the organization does not disclose it.
 - **--includeinternalmetadata** - include ReARM's internal metadata (default `false`).
