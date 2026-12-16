@@ -1,0 +1,6 @@
+svc:
+  image:
+    pullSecrets:
+      - name: regcred
+    repository: example/unknown
+    tag: "1.0"

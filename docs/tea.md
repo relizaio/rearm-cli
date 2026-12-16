@@ -308,7 +308,7 @@ The interactive commands never return 8, 9 or 10: they keep 1 for a time bound o
 | `release` | one release with its components, its latest collection and its lifecycle (CLE) | `--api-root`, `--product-release` or `--component-release` | `TEA_RELEASE` |
 | `download` | the artifacts of one collection version, verified, into a new directory | `--api-root`, `--product-release` or `--component-release`, `--collection-version`, `--dir` | `TEA_DOWNLOAD_MANIFEST` |
 
-Flags of every verb: `--credential-stdin`, `--usehttp`, `--allow-this-host`, `--connect-timeout`, `--deadline`, `--max-document-bytes`, `--max-redirects`, `--max-string-bytes`, `--max-output-bytes`, and the global `-d true`. `resolve` adds `--useport`. `releases` adds `--page-token`, `--page-size`, `--max-pages`. `products` and `components` add `--id-type`, `--id-value`, `--sort-order`, `--page-token`, `--page-size`, `--max-rows`. `download` adds `--artifact-type`, `--exclude-artifact-type`, `--media-type`, `--max-artifact-bytes`, `--max-total-bytes`, `--max-files`.
+Flags of every verb: `--credential-stdin`, `--usehttp`, `--allow-this-host`, `--connect-timeout`, `--deadline`, `--max-document-bytes`, `--max-redirects`, `--max-string-bytes`, `--max-output-bytes`, and the global `-d true`. `resolve` adds `--useport`. `releases` adds `--page-token`, `--page-size`, `--max-pages`. `products` and `components` add `--id-type`, `--id-value`, `--sort-order`, `--page-token`, `--page-size`, `--max-rows`. `download` adds `--artifact-type`, `--exclude-artifact-type`, `--media-type`, `--file-names`, `--max-artifact-bytes`, `--max-total-bytes`, `--max-files`.
 
 `--api-root` is the TEA API root of the server: the `url` of a well-known endpoint, or a `rootUrl` from a `resolve` result. It must not carry a user name, a password, a query, a fragment or a trailing slash (a refused value is never repeated in the error). The API version is 1.0.0. Plain http needs `--usehttp`, and then applies to exactly that root; for `resolve`, `--usehttp` keeps its meaning of 11.1. Uuid flags are sent in canonical form.
 
@@ -320,6 +320,8 @@ rearm tea machine products --api-root https://demo.rearmhq.com/tea --page-size 5
 rearm tea machine components --api-root https://demo.rearmhq.com/tea --id-type PURL --id-value=pkg:generic/example/component
 rearm tea machine download --api-root https://demo.rearmhq.com/tea --component-release <uuid> \
     --collection-version 1 --artifact-type BOM --dir /tmp/intake/run-1
+rearm tea machine download --api-root https://demo.rearmhq.com/tea --component-release <uuid> \
+    --collection-version 1 --file-names named --dir /tmp/tea/release-1
 ```
 
 ### The JSON contract (format version 1)
@@ -391,10 +393,34 @@ A run with `--max-rows 1` against a server that answered three rows:
 2. reads the collection version (unknown: `NOT_FOUND`, exit code 3);
 3. lists one row per format of every artifact, numbered from 1, and applies the selection; more selected rows than `--max-files` (`FILE_COUNT`), or a manifest that could exceed `--max-output-bytes` (`OUTPUT_BYTES`), fails the run before anything is fetched or created;
 4. creates `--dir` with mode 0700 (it never writes into a directory it did not create);
-5. fetches the selected rows one at a time into `<number>.bin.part` (exclusive create, mode 0600), verifying while streaming, and renames a verified file to `<number>.bin`; a failed file is removed;
+5. fetches the selected rows one at a time into `<file name>.part` (exclusive create, mode 0600), verifying while streaming, and renames a verified file to `<file name>`; a failed file is removed. The file name is `<number>.bin` unless `--file-names named` is given (below);
 6. writes the manifest: exit code 0 when every selected row is verified (also when nothing was selected), else 7.
 
-**File names are the CLI's** (`000001.bin`, the row number); nothing a server sends (artifact name, media type, URL, `Content-Disposition`) takes part in a path.
+**File names are the CLI's.** By default (`--file-names numbered`) a file is named by its row number as six digits: `000001.bin`. Nothing a server sends (artifact name, media type, URL, `Content-Disposition`) takes part in a path. This is the default in every release of format version 1.
+
+**`--file-names named`** names a file by the artifact it holds: `<artifactUuid>-r<artifactVersion><extension>`, for example `66666666-6666-4666-8666-666666666662-r2.cdx.json`. It is the shape a ReARM server uses for the file names of its own downloads. The CLI builds the name from three values of the manifest row and from nothing else:
+
+- `artifactUuid` as the manifest prints it: 36 characters, lower case, whatever spelling the server used;
+- `artifactVersion`, the integer, in decimal;
+- an extension from the table below, chosen by the row's declared `mediaType` (type/subtype, case-insensitive, parameters ignored, as `--media-type` compares). The text of the media type is never part of the name.
+
+| Declared media type | Extension |
+| --- | --- |
+| `application/vnd.cyclonedx+json` | `.cdx.json` |
+| `application/vnd.cyclonedx+xml` | `.cdx.xml` |
+| `application/spdx+json` | `.spdx.json` |
+| `text/spdx` | `.spdx` |
+| `application/json`, and any other type ending in `+json` | `.json` |
+| `application/xml`, `text/xml`, and any other type ending in `+xml` | `.xml` |
+| `application/pdf` | `.pdf` |
+| `text/plain` | `.txt` |
+| anything else, or none | `.bin` |
+
+The artifact's name, the URL, `Content-Disposition` and the `Content-Type` of the response take no part, so the rule above holds here too: no string of a server reaches a path. The extension says what the server declared, not what the bytes are; treat a file as you would any downloaded document.
+
+**When two rows would get the same name** (two formats of one artifact revision whose media types share an extension, for example `application/json` and `application/csaf+json`), each of them also carries its row number: `<artifactUuid>-r<artifactVersion>-<number><extension>`, for example `...-r2-3.json` and `...-r2-4.json`. This is decided over the whole list of the collection version, before the selection, so a narrower selection gives a file the same name as a wider one.
+
+**Read `fileName` from the manifest; do not compute names.** The name of a verified file is in its row's `fileName`, with either value of the flag; the part file is that name and `.part`. `--file-names` changes names only: never which rows are fetched, their status, the exit code or any other part of the manifest, and the contract of format version 1 is kept. A name is unique within the directory of one run; it is not an identity across servers. A later release may give a media type a more specific extension than `.bin`, `.json` or `.xml` (and a row number may then appear or go); the shape of a name does not change. A consumer that needs names fixed for good uses the default.
 
 **Selection.** `--artifact-type T` (repeatable): only these TEA types. `--exclude-artifact-type T` (repeatable): everything else, including types the specification does not know. The two cannot be combined, and a value must be one of the eleven TEA 1.0.0 artifact types. `--media-type M` (repeatable): of those artifacts, only the formats with this type/subtype (case-insensitive, parameters ignored).
 

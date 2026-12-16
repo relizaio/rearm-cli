@@ -34,8 +34,7 @@ func tagSet(v any, drop ...string) []string {
 // c1
 func TestArtifactCarriesEveryArtifactInputField(t *testing.T) {
 	cli := tagSet(Artifact{}, "filePath")
-	// fileSce and fileCompression are upload transport fields the client fills itself (the client
-	// marks fileCompression GZIP after probing the server schema), never artifact input keys.
+	// fileCompression is the client's to set: it marks an artifact whose file it sent compressed (task TPF-392).
 	client := tagSet(rearm.ArtifactInput{}, "fileSce", "fileCompression")
 	if !reflect.DeepEqual(cli, client) {
 		t.Fatalf("the CLI's Artifact and the pinned rearm.ArtifactInput differ (add the field to cmd/artifactInput.go):\ncli:    %v\nclient: %v", cli, client)

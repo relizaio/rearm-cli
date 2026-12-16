@@ -1,0 +1,4 @@
+svc:
+  image:
+    repository: taleodor/mafia-express
+    tag: "$RELIZA{PROPERTY.tag:latest}"

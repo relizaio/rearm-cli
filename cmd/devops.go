@@ -18,7 +18,6 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -65,28 +64,50 @@ var setInstSecretCertCmd = &cobra.Command{
 	Short: "Use to to set sealed cert property on the instance",
 	Long: `Bitnami Sealed Certificate property is used to encrypt secrets for instance.
 	This command sets this certificate for the particular instance.
-	Only supports instance own API Key.`,
+	Only supports instance own API Key.
+
+	ReARM stores the first certificate and refuses a different one; a user replaces it on the instance page.
+
+	When ReARM answers true (it holds exactly this certificate), the command prints true and ends with status 0.
+	When ReARM answers false or no boolean (an older ReARM that refused or failed), the command prints false,
+	writes on standard error that ReARM did not store the certificate, and ends with status 1.
+	When ReARM answers an error (a newer ReARM refuses a different certificate this way), the command prints
+	nothing on standard output, writes Error: and the messages on standard error, and ends with status 1.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		query := rearm.SetInstanceSealedSecretCert_Operation
 		variables := map[string]interface{}{"sealedCert": sealedCert}
 
 		data, err := sendGraphQLRequest(query, variables)
-		if err != nil {
-			printGqlError(err)
-			os.Exit(1)
+		stdout, stderr, status := setSecretCertOutcome(data, err)
+		if stdout != "" {
+			fmt.Println(stdout)
 		}
-
-		type SetCertRHResp struct {
-			Responsewrapper bool `json:"setInstanceSealedSecretCert"`
+		if stderr != "" {
+			fmt.Fprintln(os.Stderr, stderr)
 		}
-		var respData SetCertRHResp
-		if val, ok := data["setInstanceSealedSecretCert"].(bool); ok {
-			respData.Responsewrapper = val
+		if status != 0 {
+			os.Exit(status)
 		}
-
-		jsonResp, _ := json.Marshal(respData.Responsewrapper)
-		fmt.Println(string(jsonResp))
 	},
+}
+
+// setSecretCertNotStored is what devops setsecretcert writes on standard error when ReARM did not answer true.
+const setSecretCertNotStored = "Error: ReARM did not store the certificate (its answer was false). " +
+	"A different certificate may be stored for this instance. A user who may change the instance replaces " +
+	"or removes the property SEALED_SECRETS_CERT on the page of the instance."
+
+// setSecretCertOutcome decides what devops setsecretcert prints and how it ends, from the answer of
+// setInstanceSealedSecretCert: only the boolean true is success. A false, a null, a missing member or
+// any other value means the certificate was not stored; an error (a refusal of a newer ReARM, or a
+// transport failure) goes to standard error, for this command only.
+func setSecretCertOutcome(data map[string]interface{}, err error) (stdout string, stderr string, status int) {
+	if err != nil {
+		return "", "Error: " + describeError(err), 1
+	}
+	if stored, ok := data["setInstanceSealedSecretCert"].(bool); ok && stored {
+		return "true", "", 0
+	}
+	return "false", setSecretCertNotStored, 1
 }
 
 func getInstanceRevisionCycloneDxExportV1(apiKeyId string, instance string, revision string, instanceURI string, namespace string, stateType string) []byte {

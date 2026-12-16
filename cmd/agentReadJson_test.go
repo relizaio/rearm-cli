@@ -155,6 +155,7 @@ func TestMutationsPrintCompactWithoutTheFlagAndJsonWithIt(t *testing.T) {
 			"--by", "https://github.com/acme/x/pull/2"}, session...)},
 		{agentTaskUnlinkCmd, append([]string{"t-1", "--pr", "https://github.com/acme/x/pull/1"}, session...)},
 		{agentTaskUnassignCmd, append([]string{"t-1", "--reason", "stale"}, session...)},
+		{agentTaskAllowSameAgentCmd, append([]string{"t-1", "--reason", "more tests"}, session...)},
 	} {
 		name := tc.cmd.CommandPath()
 		plain := runParsed(t, tc.cmd, tc.words...)

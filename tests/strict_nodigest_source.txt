@@ -1,0 +1,1 @@
+docker.io/example/nodigest:1.0

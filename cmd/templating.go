@@ -96,9 +96,13 @@ func parseLines(inFileOpened *os.File, sortedSubstitutions *[]KeyValueSorted, re
 	establishedWhiteSpacePrefix := 0
 
 	var bitnamiLineCache []string
+	var openBlocks []strictImageBlock
 	lineindex := 0
 	for inScanner.Scan() {
 		line := inScanner.Text()
+		if isStrictParse() {
+			strictObserveLine(&openBlocks, line, sortedSubstitutions, inFileOpened.Name())
+		}
 		isBitnamiImageStart, whiteSpacePrefix := isBitnamiImageStart(line)
 		if (lineindex == 0 && strings.HasPrefix(line, "# Tags replaced with Reliza CLI")) || (lineindex == 1 && strings.HasPrefix(line, "# According to")) {
 			// do nothing
@@ -119,10 +123,18 @@ func parseLines(inFileOpened *os.File, sortedSubstitutions *[]KeyValueSorted, re
 		}
 		lineindex++
 	}
+	if isStrictParse() {
+		if err := inScanner.Err(); err != nil {
+			failStrictRead(inFileOpened.Name(), err)
+		}
+	}
 	if len(bitnamiLineCache) > 0 {
 		parsedBitnamiLines := parseBitnamiLines(&bitnamiLineCache, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileOpened.Name())
 		parsedLines = append(parsedLines, *parsedBitnamiLines...)
 		bitnamiLineCache = []string{}
+	}
+	if isStrictParse() {
+		strictCloseBlocks(&openBlocks, sortedSubstitutions, inFileOpened.Name())
 	}
 	return &parsedLines
 }
@@ -131,6 +143,13 @@ func parseBitnamiLines(bitnamiLineCache *[]string, sortedSubstitutions *[]KeyVal
 	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) *[]string {
 	parsedLines, isBitnami := validateAndParseBitnamiLines(bitnamiLineCache, sortedSubstitutions)
 	if !isBitnami {
+		if plan, claimed := registrylessImageBlock(*bitnamiLineCache, sortedSubstitutions); claimed {
+			return writeRegistrylessImageBlock(*bitnamiLineCache, plan, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName)
+		}
+		if parsedLines == nil && isStrictParse() && isImageBlockHeader((*bitnamiLineCache)[0]) {
+			// strict: a block shaped as a split image that the list has no digest for
+			failStrictParse(inFileName, firstRepositoryLine(*bitnamiLineCache))
+		}
 		parsedLines = []string{}
 		for _, blc := range *bitnamiLineCache {
 			line := parseLineOnScan(blc, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName)
@@ -309,6 +328,302 @@ func isImageMatchingSubstitutionKey(image string, substKey string) bool {
 }
 
 /*
+The registry-less image block, the layout helm create writes: a bare image: header over a block with one
+repository: line, one tag: line, at most one digest: or sha: line and no registry: line. The block is
+claimed when its repository value and the usable entries of the list are one image name by
+ParseImageReference and those entries give one tag and digest. The repository: line is then kept as the
+chart wrote it and the tag: line gets "tag@digest"; with a digest: or sha: line, the tag and the digest
+go to their own lines. Every value written is in double quotes, and only after repository, a colon and
+the new tag text (and the digest) parse to the block's name and the entry's digest. Any other block is
+not claimed and is handled as before, in every parse mode.
+*/
+
+// registrylessLineKind is what the registry-less block form does with one line of a claimed block
+type registrylessLineKind int
+
+const (
+	registrylessLineCopied  registrylessLineKind = iota // the line as it is
+	registrylessLineWritten                             // the text of the plan
+	registrylessLineOther                               // the line path, as for a line outside a block
+)
+
+// registrylessLine is the plan for one line of a claimed block
+type registrylessLine struct {
+	kind registrylessLineKind
+	text string
+}
+
+// the keys the registry-less block form reads
+const (
+	registrylessKeyImage      = "image"
+	registrylessKeyRegistry   = "registry"
+	registrylessKeyRepository = "repository"
+	registrylessKeyTag        = "tag"
+	registrylessKeyDigest     = "digest"
+	registrylessKeySha        = "sha"
+)
+
+const (
+	registrylessDoubleQuote    = `"`
+	registrylessSingleQuote    = `'`
+	registrylessBackslash      = `\`
+	registrylessComment        = "#"
+	registrylessBlank          = " "
+	registrylessIndentation    = " \t"
+	registrylessTab            = "\t"
+	registrylessDigestPrefix   = "sha256:"
+	registrylessTagMaxBytes    = 256
+	registrylessDigestMaxBytes = 128
+)
+
+// registrylessNullValues are the plain values that read as empty
+var registrylessNullValues = map[string]bool{"null": true, "Null": true, "NULL": true, "~": true}
+
+// registrylessBlockKeys are the keys whose lines the form reads; a line of any other key takes the line path
+var registrylessBlockKeys = []string{registrylessKeyRegistry, registrylessKeyRepository, registrylessKeyTag, registrylessKeyDigest, registrylessKeySha}
+
+var (
+	registrylessTagValueRe     = regexp.MustCompile(`^[A-Za-z0-9_.:@-]+$`)
+	registrylessDigestValueRe  = regexp.MustCompile(`^[A-Za-z0-9:]+$`)
+	registrylessUsableDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// registrylessValue is the readable value of a key line: the value without its quotes, and its comment
+type registrylessValue struct {
+	value   string // empty for every empty form
+	comment string // from the # on; empty when the line has no comment
+}
+
+// registrylessKeyLine is a key line of the block the form reads
+type registrylessKeyLine struct {
+	index  int    // the line's place in the block
+	prefix string // the line up to and including the key's colon
+	value  registrylessValue
+}
+
+/*
+registrylessImageBlock decides whether the form claims a gathered block and returns, when it does, the
+plan for each of its lines (the header first)
+*/
+func registrylessImageBlock(lines []string, sortedSubstitutions *[]KeyValueSorted) ([]registrylessLine, bool) {
+	if len(lines) == 0 || !isImageBlockHeader(lines[0]) {
+		return nil, false
+	}
+	keyLines := map[string]registrylessKeyLine{}
+	for i := 1; i < len(lines); i++ {
+		text := strings.TrimLeft(lines[i], registrylessIndentation)
+		if strings.HasPrefix(text, registrylessKeyImage+":") {
+			return nil, false
+		}
+		key, isKeyLine := registrylessLineKey(text)
+		if !isKeyLine {
+			continue
+		}
+		if key == registrylessKeyRegistry || strings.Contains(lines[i], registrylessTab) {
+			return nil, false
+		}
+		if _, seen := keyLines[key]; seen {
+			return nil, false
+		}
+		value, readable := readRegistrylessValue(text[len(key)+1:])
+		if !readable || !isRegistrylessValueAccepted(key, value.value) {
+			return nil, false
+		}
+		indent := len(lines[i]) - len(text)
+		keyLines[key] = registrylessKeyLine{index: i, prefix: lines[i][:indent+len(key)+1], value: value}
+	}
+	repository, hasRepository := keyLines[registrylessKeyRepository]
+	tag, hasTag := keyLines[registrylessKeyTag]
+	digest, hasDigest := keyLines[registrylessKeyDigest]
+	sha, hasSha := keyLines[registrylessKeySha]
+	if !hasRepository || !hasTag || (hasDigest && hasSha) {
+		return nil, false
+	}
+	blockRef, _ := ParseImageReference(repository.value.value)
+	answerTag, answerDigest, answered := registrylessAnswer(blockRef.Name, sortedSubstitutions)
+	if !answered {
+		return nil, false
+	}
+
+	plan := make([]registrylessLine, len(lines))
+	plan[0] = registrylessLine{kind: registrylessLineCopied}
+	for i := 1; i < len(lines); i++ {
+		plan[i] = registrylessLine{kind: registrylessLineOther}
+	}
+	plan[repository.index] = registrylessLine{kind: registrylessLineCopied}
+
+	newTag := answerTag
+	var join string
+	if !hasDigest && !hasSha {
+		if newTag == "" {
+			newTag = registrylessChartTag(tag.value.value)
+		}
+		if newTag == "" {
+			return nil, false
+		}
+		join = repository.value.value + ":" + newTag + "@" + answerDigest
+		plan[tag.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(tag, newTag+"@"+answerDigest)}
+	} else {
+		if newTag == "" {
+			newTag = tag.value.value
+			plan[tag.index] = registrylessLine{kind: registrylessLineCopied}
+		} else {
+			plan[tag.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(tag, newTag)}
+		}
+		join = repository.value.value + "@" + answerDigest
+		if newTag != "" {
+			join = repository.value.value + ":" + newTag + "@" + answerDigest
+		}
+		if hasDigest {
+			plan[digest.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(digest, answerDigest)}
+		} else {
+			plan[sha.index] = registrylessLine{kind: registrylessLineWritten, text: registrylessWrittenLine(sha, strings.TrimPrefix(answerDigest, registrylessDigestPrefix))}
+		}
+	}
+	if joined, ok := ParseImageReference(join); !ok || joined.Name != blockRef.Name || joined.Digest != answerDigest {
+		return nil, false
+	}
+	return plan, true
+}
+
+// writeRegistrylessImageBlock writes a claimed block by its plan; the other lines take the line path
+func writeRegistrylessImageBlock(lines []string, plan []registrylessLine, sortedSubstitutions *[]KeyValueSorted,
+	resolvedProperties *map[string]string, resolvedSecrets *map[string]ResolvedSecret, inFileName string) *[]string {
+	written := make([]string, 0, len(lines))
+	for i, line := range lines {
+		switch plan[i].kind {
+		case registrylessLineWritten:
+			written = append(written, plan[i].text)
+		case registrylessLineOther:
+			written = append(written, parseLineOnScan(line, sortedSubstitutions, resolvedProperties, resolvedSecrets, inFileName))
+		default:
+			written = append(written, line)
+		}
+	}
+	return &written
+}
+
+// registrylessLineKey is the key of a block line (its text after the indentation) when it is one the form reads
+func registrylessLineKey(text string) (string, bool) {
+	for _, key := range registrylessBlockKeys {
+		rest, found := strings.CutPrefix(text, key+":")
+		if found && (rest == "" || strings.HasPrefix(rest, registrylessBlank) || strings.HasPrefix(rest, registrylessTab)) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+/*
+readRegistrylessValue reads the text after a key's colon: nothing or blanks, blanks and a comment, or one
+blank or more, a value (plain up to the next blank, in double quotes without a backslash, or in single
+quotes), then nothing, blanks, or blanks and a comment. A plain null spelling and an empty quoted value
+are empty.
+*/
+func readRegistrylessValue(rest string) (registrylessValue, bool) {
+	text := strings.TrimLeft(rest, registrylessBlank)
+	if text == "" {
+		return registrylessValue{}, true
+	}
+	if strings.HasPrefix(text, registrylessComment) {
+		return registrylessValue{comment: text}, true
+	}
+	var value, after string
+	switch {
+	case strings.HasPrefix(text, registrylessDoubleQuote), strings.HasPrefix(text, registrylessSingleQuote):
+		quote := text[:1]
+		closing := strings.Index(text[1:], quote)
+		if closing < 0 {
+			return registrylessValue{}, false
+		}
+		value, after = text[1:1+closing], text[2+closing:]
+		if quote == registrylessDoubleQuote && strings.Contains(value, registrylessBackslash) {
+			return registrylessValue{}, false
+		}
+	default:
+		value = text
+		if blank := strings.Index(text, registrylessBlank); blank >= 0 {
+			value, after = text[:blank], text[blank:]
+		}
+		if registrylessNullValues[value] {
+			value = ""
+		}
+	}
+	if after == "" {
+		return registrylessValue{value: value}, true
+	}
+	if !strings.HasPrefix(after, registrylessBlank) {
+		return registrylessValue{}, false
+	}
+	trailing := strings.TrimLeft(after, registrylessBlank)
+	if trailing == "" {
+		return registrylessValue{value: value}, true
+	}
+	if !strings.HasPrefix(trailing, registrylessComment) {
+		return registrylessValue{}, false
+	}
+	return registrylessValue{value: value, comment: trailing}, true
+}
+
+// isRegistrylessValueAccepted is true when a key's value (quotes taken off) is one the form reads
+func isRegistrylessValueAccepted(key string, value string) bool {
+	switch key {
+	case registrylessKeyRepository:
+		ref, ok := ParseImageReference(value)
+		return ok && ref.Tag == "" && ref.Digest == ""
+	case registrylessKeyTag:
+		return value == "" || (len(value) <= registrylessTagMaxBytes && registrylessTagValueRe.MatchString(value))
+	case registrylessKeyDigest, registrylessKeySha:
+		return value == "" || (len(value) <= registrylessDigestMaxBytes && registrylessDigestValueRe.MatchString(value))
+	}
+	return false
+}
+
+// registrylessChartTag is the chart's own tag: the tag value before its first @ when that text is a tag, else empty
+func registrylessChartTag(tagValue string) string {
+	chartTag, _, _ := strings.Cut(tagValue, "@")
+	if !imageReferenceTagRe.MatchString(chartTag) {
+		return ""
+	}
+	return chartTag
+}
+
+/*
+registrylessAnswer is the tag and digest the list gives for an image name: the entries whose own registry
+and image parse to the name, kept when usable, must all agree; otherwise there is no answer
+*/
+func registrylessAnswer(name string, sortedSubstitutions *[]KeyValueSorted) (string, string, bool) {
+	answered := false
+	var tag, digest string
+	for _, kvs := range *sortedSubstitutions {
+		entry, ok := ParseImageReference(kvs.Value.Registry + "/" + kvs.Value.Image)
+		if !ok || entry.Tag != "" || entry.Digest != "" || entry.Name != name || !isRegistrylessEntryUsable(kvs.Value) {
+			continue
+		}
+		if !answered {
+			tag, digest, answered = kvs.Value.Tag, kvs.Value.Digest, true
+		} else if kvs.Value.Tag != tag || kvs.Value.Digest != digest {
+			return "", "", false
+		}
+	}
+	return tag, digest, answered
+}
+
+// isRegistrylessEntryUsable is true when an entry's digest is sha256 in lower-case hex and its tag is empty or a tag
+func isRegistrylessEntryUsable(subst Substitution) bool {
+	return registrylessUsableDigestRe.MatchString(subst.Digest) && (subst.Tag == "" || imageReferenceTagRe.MatchString(subst.Tag))
+}
+
+// registrylessWrittenLine is a key line with a new value in double quotes, its comment kept
+func registrylessWrittenLine(keyLine registrylessKeyLine, value string) string {
+	line := keyLine.prefix + registrylessBlank + registrylessDoubleQuote + value + registrylessDoubleQuote
+	if keyLine.value.comment != "" {
+		line += registrylessBlank + keyLine.value.comment
+	}
+	return line
+}
+
+/*
 *
 Returns true if is start and returns number of whitespace before image
 */
@@ -333,6 +648,21 @@ func IsInBitnamiParse(line string, whitespacePrefix int) bool {
 
 func parseLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolvedProperties *map[string]string,
 	resolvedSecrets *map[string]ResolvedSecret, inFileName string) string {
+	// a header as read is judged by the block rule of strict parse alone (strictObserveLine)
+	isHeader := isImageBlockHeader(line)
+	line, matchFound := substituteLineOnScan(line, sortedSubstitutions, resolvedProperties, resolvedSecrets)
+	if !isHeader {
+		strictCheckLine(line, matchFound, inFileName)
+	}
+	return line
+}
+
+/*
+substituteLineOnScan resolves properties and secrets on the line and substitutes the first matching
+image of the substitution map; it returns the line and whether an image was substituted
+*/
+func substituteLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolvedProperties *map[string]string,
+	resolvedSecrets *map[string]ResolvedSecret) (string, bool) {
 	// resolve props and secrets first
 	pspArr := parseLineToSecrets(line)
 	for _, psp := range pspArr {
@@ -423,13 +753,251 @@ func parseLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, resolve
 		}
 	}
 
-	// strict mode: if line has an image tag, but no matching key found in substitution map, exit process with error code
+	return line, matchFound
+}
+
+/*
+strictCheckLine - strict mode: if line has an image tag, but no matching key found in substitution map,
+exit process with error code
+*/
+func strictCheckLine(line string, matchFound bool, inFileName string) {
 	re := regexp.MustCompile(`(?i)^\s*image:`)
-	if !matchFound && parseMode == "strict" && re.MatchString(line) {
-		fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and cannot find artifact in substitution map: \n\t" + strings.TrimSpace(line))
-		os.Exit(1)
+	if !matchFound && isStrictParse() && re.MatchString(line) {
+		failStrictParse(inFileName, line)
 	}
-	return line
+}
+
+// failStrictParse ends the run as strict parse ends it: the named line, trimmed, on stdout, exit 1
+func failStrictParse(inFileName string, namedLine string) {
+	fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and cannot find artifact in substitution map: \n\t" + strings.TrimSpace(namedLine))
+	os.Exit(1)
+}
+
+// isStrictParse is true when the parse mode is strict, in any case
+func isStrictParse() bool {
+	return strings.EqualFold(parseMode, "strict")
+}
+
+// isImageBlockHeader is true for the key image: with no value (the header of an image block)
+func isImageBlockHeader(line string) bool {
+	return strings.TrimSpace(line) == "image:"
+}
+
+/*
+The block rule of strict parse. Under strict parse every bare image: header is judged here and by nothing
+else: over the lines as the scanner returns them (before a placeholder is resolved), without the
+collector, the block parser or the line substitution. A header passes only when every line of its block
+is read by the small grammar below and the block has one repository key whose value (joined with the
+registry value when there is one) is a listed image, or the block holds only pull keys or no line.
+Every other header ends the run. A block ends at the first content line not indented deeper than its
+header; empty lines and comments neither end a block nor belong to one.
+*/
+
+var (
+	strictKeyLineRegex     = regexp.MustCompile(`^([A-Za-z0-9_.-]+):(?: +(.*))?$`)
+	strictEntryLineRegex   = regexp.MustCompile(`^-(?: +(.*))?$`)
+	strictSimpleValueRegex = regexp.MustCompile(`^(?:[A-Za-z0-9._/:@+~-]+|"[^"\\]*"|'[^']*'|\[[^\[\]{}"'#]*\]|\{[^\[\]{}"'#]*\})(?: +#.*)?$`)
+	strictNameRegex        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+)
+
+// strictPlaceholderText starts a property or secret placeholder, which is replaced after the verdict
+const strictPlaceholderText = "$RELIZA{"
+
+// strictPullKeys are the keys a block may hold without naming an image
+var strictPullKeys = map[string]bool{
+	"pullPolicy":       true,
+	"imagePullPolicy":  true,
+	"pullSecrets":      true,
+	"imagePullSecrets": true,
+	"debug":            true,
+}
+
+// strictImageBlock is an open header of the block rule
+type strictImageBlock struct {
+	header          string
+	indent          int  // h, the header's indentation
+	blockIndent     int  // c, the indentation of the first block line
+	hasBlockLine    bool // c is known
+	keys            map[string]bool
+	repositoryLine  string
+	repositoryValue string
+	hasRepository   bool
+	registryValue   string
+	hasRegistry     bool
+	lastKeyOpen     bool // the last key line has no value on its line
+}
+
+// strictObserveLine applies the block rule to one line as read (3.10 point 4, steps 1 to 5)
+func strictObserveLine(openBlocks *[]strictImageBlock, line string, sortedSubstitutions *[]KeyValueSorted, inFileName string) {
+	isHeader := isImageBlockHeader(line)
+	if len(*openBlocks) == 0 && !isHeader {
+		return
+	}
+	// step 1: printable ASCII only
+	for i := 0; i < len(line); i++ {
+		if line[i] < 0x20 || line[i] > 0x7E {
+			failStrictNotRead(inFileName, line)
+		}
+	}
+	indent := len(line) - len(strings.TrimLeft(line, " "))
+	text := strings.TrimLeft(line, " ")
+	// step 2: an empty line or a comment
+	if len(text) == 0 || strings.HasPrefix(text, "#") {
+		if strings.Contains(line, strictPlaceholderText) {
+			failStrictNotRead(inFileName, line)
+		}
+		return
+	}
+	// step 3: the blocks this line ends
+	for len(*openBlocks) > 0 {
+		top := &(*openBlocks)[len(*openBlocks)-1]
+		if indent > top.indent {
+			break
+		}
+		if !top.hasBlockLine && indent == top.indent && strings.HasPrefix(text, "-") {
+			failStrictNotRead(inFileName, line)
+		}
+		strictBlockVerdict(top, sortedSubstitutions, inFileName)
+		*openBlocks = (*openBlocks)[:len(*openBlocks)-1]
+	}
+	// step 4: a block line of the top header
+	if len(*openBlocks) > 0 {
+		strictReadBlockLine(&(*openBlocks)[len(*openBlocks)-1], line, indent, strings.TrimSpace(line), inFileName)
+	}
+	// step 5: a header opens a block
+	if isHeader {
+		*openBlocks = append(*openBlocks, strictImageBlock{header: line, indent: indent, keys: map[string]bool{}})
+	}
+}
+
+// strictReadBlockLine reads one block line in the grammar of 3.10 point 4, step 4; t is the line trimmed
+func strictReadBlockLine(block *strictImageBlock, line string, indent int, t string, inFileName string) {
+	if strings.Contains(line, strictPlaceholderText) {
+		failStrictNotRead(inFileName, line)
+	}
+	if !block.hasBlockLine {
+		block.blockIndent = indent
+		block.hasBlockLine = true
+	}
+	keyMatch := strictKeyLineRegex.FindStringSubmatch(t)
+	entryMatch := strictEntryLineRegex.FindStringSubmatch(t)
+	switch {
+	case indent < block.blockIndent:
+		failStrictNotRead(inFileName, line)
+	case indent == block.blockIndent && keyMatch != nil:
+		key, value := keyMatch[1], strictLineValue(keyMatch[2])
+		if block.keys[key] {
+			failStrictNotRead(inFileName, line)
+		}
+		block.keys[key] = true
+		if key == "repository" || key == "registry" {
+			if !strictNameRegex.MatchString(value) {
+				failStrictNotRead(inFileName, line)
+			}
+			if key == "repository" {
+				block.repositoryLine, block.repositoryValue, block.hasRepository = line, value, true
+			} else {
+				block.registryValue, block.hasRegistry = value, true
+			}
+			block.lastKeyOpen = false
+		} else {
+			if value != "" && !strictSimpleValueRegex.MatchString(value) {
+				failStrictNotRead(inFileName, line)
+			}
+			block.lastKeyOpen = value == ""
+		}
+	case (indent == block.blockIndent && entryMatch != nil) || (indent > block.blockIndent && (keyMatch != nil || entryMatch != nil)):
+		value := ""
+		if keyMatch != nil {
+			value = strictLineValue(keyMatch[2])
+		} else if entryKeyMatch := strictKeyLineRegex.FindStringSubmatch(entryMatch[1]); entryKeyMatch != nil {
+			value = strictLineValue(entryKeyMatch[2])
+		} else {
+			value = strictLineValue(entryMatch[1])
+		}
+		if !block.lastKeyOpen || (value != "" && !strictSimpleValueRegex.MatchString(value)) {
+			failStrictNotRead(inFileName, line)
+		}
+	default:
+		failStrictNotRead(inFileName, line)
+	}
+}
+
+// strictLineValue is the value of a key line or an entry line: empty when absent or a comment
+func strictLineValue(value string) string {
+	if strings.HasPrefix(value, "#") {
+		return ""
+	}
+	return value
+}
+
+// strictBlockVerdict judges a block that has ended: it names a listed image, or none and holds only pull keys
+func strictBlockVerdict(block *strictImageBlock, sortedSubstitutions *[]KeyValueSorted, inFileName string) {
+	if block.hasRepository {
+		image := block.repositoryValue
+		if block.hasRegistry {
+			image = block.registryValue + "/" + block.repositoryValue
+		}
+		if !isStrictImageListed(image, sortedSubstitutions) {
+			failStrictParse(inFileName, block.repositoryLine)
+		}
+		return
+	}
+	for key := range block.keys {
+		if !strictPullKeys[key] {
+			failStrictParse(inFileName, block.header)
+		}
+	}
+}
+
+// strictCloseBlocks judges every block still open at the end of the file, the innermost first
+func strictCloseBlocks(openBlocks *[]strictImageBlock, sortedSubstitutions *[]KeyValueSorted, inFileName string) {
+	for i := len(*openBlocks) - 1; i >= 0; i-- {
+		strictBlockVerdict(&(*openBlocks)[i], sortedSubstitutions, inFileName)
+	}
+	*openBlocks = nil
+}
+
+// strictImageName is the name without a leading docker.io/, then without a leading library/ when one part follows
+func strictImageName(name string) string {
+	name = strings.TrimPrefix(name, "docker.io/")
+	if rest, found := strings.CutPrefix(name, "library/"); found && !strings.Contains(rest, "/") {
+		name = rest
+	}
+	return name
+}
+
+// isStrictImageListed is true when the list has an entry whose key and whose own registry and image both equal the image
+func isStrictImageListed(image string, sortedSubstitutions *[]KeyValueSorted) bool {
+	want := strictImageName(image)
+	for _, kvs := range *sortedSubstitutions {
+		if strictImageName(kvs.Key) == want && strictImageName(GetMatchingKeyFromSubstitution(kvs.Value)) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// firstRepositoryLine is the first line of a gathered block whose trimmed text starts with repository:, else its first line
+func firstRepositoryLine(bitnamiLineCache []string) string {
+	for _, line := range bitnamiLineCache {
+		if strings.HasPrefix(strings.TrimSpace(line), "repository:") {
+			return line
+		}
+	}
+	return bitnamiLineCache[0]
+}
+
+// failStrictNotRead ends the run on a line of an image block that strict parse does not read
+func failStrictNotRead(inFileName string, namedLine string) {
+	fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and cannot read this line of an image block: \n\t" + strings.TrimSpace(namedLine))
+	os.Exit(1)
+}
+
+// failStrictRead ends the run when the input file could not be read to its end
+func failStrictRead(inFileName string, err error) {
+	fmt.Println("Error: Failed to parse infile '" + inFileName + "'. Parse mode is set to 'strict' and the file could not be read to its end: " + err.Error())
+	os.Exit(1)
 }
 
 /*
