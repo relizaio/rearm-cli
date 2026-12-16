@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -17,12 +18,12 @@ import (
 
 const knownArtifactNames = "artifacts, bomFormat, digestRecords, displayIdentifier, downloadLinks, file, filePath, importMode, importScope, inventoryTypes, status, storedIn, stripBom, tags, type, userIssuerClassOverride, version, vexImportMode, vexScope"
 
-func tagSet(v any, drop string) []string {
+func tagSet(v any, drop ...string) []string {
 	t := reflect.TypeOf(v)
 	var names []string
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && name != drop {
+		if name != "" && !slices.Contains(drop, name) {
 			names = append(names, name)
 		}
 	}
@@ -33,7 +34,9 @@ func tagSet(v any, drop string) []string {
 // c1
 func TestArtifactCarriesEveryArtifactInputField(t *testing.T) {
 	cli := tagSet(Artifact{}, "filePath")
-	client := tagSet(rearm.ArtifactInput{}, "fileSce")
+	// fileSce and fileCompression are upload transport fields the client fills itself (the client
+	// marks fileCompression GZIP after probing the server schema), never artifact input keys.
+	client := tagSet(rearm.ArtifactInput{}, "fileSce", "fileCompression")
 	if !reflect.DeepEqual(cli, client) {
 		t.Fatalf("the CLI's Artifact and the pinned rearm.ArtifactInput differ (add the field to cmd/artifactInput.go):\ncli:    %v\nclient: %v", cli, client)
 	}
