@@ -100,7 +100,7 @@ func addReleaseBomSelectionFlags(cmd *cobra.Command, s *releaseBomSelection) {
 	cmd.Flags().StringSliceVar(&s.excludeCoverageTypes, "excludecoveragetypes", append([]string(nil), releaseBomCoverageTypes...),
 		"SBOM coverage types to leave out, comma-separated or repeated: "+strings.Join(releaseBomCoverageTypes, ", ")+"; "+releaseBomCoverageNone+" leaves nothing out")
 	cmd.Flags().BoolVar(&s.excludeFileComponents, "excludefilecomponents", false, "Leave components of type file out of the merged BOM")
-	cmd.Flags().BoolVar(&s.includeDevClassified, "includedevclassified", false, "Include components the organization classified as development tools (left out by default)")
+	cmd.Flags().BoolVar(&s.includeDevClassified, "includedevclassified", false, "Include components the organization classified Dev (left out by default)")
 }
 
 func newExportReleaseBomCmd() *cobra.Command {
