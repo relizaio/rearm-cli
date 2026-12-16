@@ -139,7 +139,16 @@ type TagRecord struct {
 var rootCmd = &cobra.Command{
 	Use:   "rearm",
 	Short: "ReARM CLI client",
-	Long:  `CLI client for programmatic actions on Reliza's ReARM.`,
+	Long: `CLI client for programmatic actions on Reliza's ReARM.
+
+Compressed uploads: every command that uploads files sends a text file of at least 102400 bytes
+(100 KB) whose last extension is json, xml, txt, md, yaml, yml, csv, tsv, sarif, spdx, rdf, html,
+htm, log, jsonl, ndjson or svg gzip-compressed, automatically, when the ReARM server supports
+compressed uploads, and only when that makes it smaller. Against a server that does not support
+them the files are sent as they are. The server unpacks the files and stores the originals. Its
+upload limit applies to the unpacked size of the files of one request. Switch compression off
+with --upload-compression off, REARM_UPLOAD_COMPRESSION=off or the key upload-compression: off in
+a YAML config file (--config). With --debug true one line per file on stderr says how it was sent.`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		initConfig(cmd)
 	},
@@ -204,12 +213,15 @@ The configuration file is $HOME/.rearm.env, mode 0600.`,
 var addODeliverableCmd = &cobra.Command{
 	Use:   "addodeliverable",
 	Short: "Add outbound deliverables to a release",
-	Long:  `This CLI command would connect to ReARM and add outbound deliverables to a release using a valid API key.`,
+	Long: `This CLI command would connect to ReARM and add outbound deliverables to a release using a valid API key.
+
+` + nonImportingCommandLongHelp,
 	Run: func(cmd *cobra.Command, args []string) {
 		if debug == "true" {
 			fmt.Println("Using ReARM at", rearmUri)
 		}
 
+		var decodedArtifacts []refEntry // for the VEX and SAFETY_CONTEXT refusal (task SAFE-16)
 		locationMap := make(map[string][]string)
 		filesMap := make(map[string]interface{})
 		filesCounter := 0
@@ -413,6 +425,7 @@ var addODeliverableCmd = &cobra.Command{
 						indexPrefix := "variables.addODeliverableInput.deliverables." + strconv.Itoa(i) + ".artifacts."
 						artifactsObject := processODelArtifactsInput(&artifactsInput, indexPrefix, &filesCounter, &locationMap, &filesMap)
 						outboundDeliverables[i]["artifacts"] = *artifactsObject
+						decodedArtifacts = append(decodedArtifacts, collectRefEntries(fmt.Sprintf("--odelartsjson[%d]", i), *artifactsObject)...)
 					}
 				}
 			}
@@ -424,6 +437,7 @@ var addODeliverableCmd = &cobra.Command{
 			fmt.Println(string(jsonBody))
 		}
 
+		refuseNonImportingEntries("addodeliverable", decodedArtifacts)
 		printGraphQLMultipart(rearm.AddOutboundDeliverablesProgrammatic_Operation, map[string]interface{}{"addODeliverableInput": body}, locationMap, filesMap)
 	},
 }
@@ -493,7 +507,9 @@ var getVersionCmd = &cobra.Command{
 	Use:   "getversion",
 	Short: "Get next version for branch for a particular component",
 	Long: `This CLI command would connect to ReARM which would generate next Atomic version for particular component.
-			Component would be identified by the API key that is used`,
+			Component would be identified by the API key that is used
+
+` + nonImportingCommandLongHelp,
 	Run: func(cmd *cobra.Command, args []string) {
 		if debug == "true" {
 			fmt.Println("Using ReARM at", rearmUri)
@@ -675,6 +691,7 @@ var getVersionCmd = &cobra.Command{
 		processed := *processArtifactsInput(&artInputs,
 			"variables.GetNewVersionInput.sourceCodeEntry.artifacts.",
 			&filesCounter, &locationMap, &filesMap)
+		refuseNonImportingEntries("getversion", collectRefEntries("--scearts", processed))
 
 		// Attach the artifact array to whatever shape we built for the
 		// sourceCodeEntry slot above. Handle both the map[string]string
@@ -846,6 +863,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&apiKeyId, "apikeyid", "i", "", "API Key ID")
 	rootCmd.PersistentFlags().StringVarP(&debug, "debug", "d", "false", "If set to true, print debug details")
 	rootCmd.PersistentFlags().StringVar(&authMode, "auth", "", "Credential mode: key (API key id and secret), session (rearm login), or github-oidc (the identity token GitHub Actions issues to the job, no secret; needs permissions id-token: write and a trust rule in ReARM). Default: whichever credentials are present")
+	rootCmd.PersistentFlags().Var(&uploadCompression, uploadCompressionFlag, uploadCompressionUsage)
 	rootCmd.PersistentFlags().StringVar(&orgFlag, "org", "", "Organization uuid; for github-oidc only when several organizations trust the same identity")
 
 	// flags for add outbound deliverable command
@@ -870,6 +888,7 @@ func init() {
 	addODeliverableCmd.PersistentFlags().StringArrayVar(&supportedCpuArchArr, "cpuarr", []string{}, "Deliverable supported CPU array (multiple allowed, use comma seprated values for each deliverable)")
 	addODeliverableCmd.PersistentFlags().StringArrayVar(&odelArtsJson, "odelartsjson", []string{}, "Deliverable Artifacts json array (multiple allowed, use a json array for each deliverable)")
 	addODeliverableCmd.PersistentFlags().StringVar(&stripBom, "stripbom", "true", "(Optional) Set --stripbom false to disable striping bom for digest matching.")
+	addODeliverableCmd.PersistentFlags().BoolVar(&allowImportFailure, allowImportFailureFlag, false, allowImportFailureStoreOnlyHelp)
 
 	releasecompletionfinalizerCmd.Flags().StringVar(&releaseId, "releaseid", "", "UUID of release to finalize (required)")
 	releasecompletionfinalizerCmd.MarkFlagRequired("releaseid")
@@ -893,7 +912,7 @@ func init() {
 	// flags for get version command
 	getVersionCmd.PersistentFlags().StringVarP(&branch, "branch", "b", "", "Name of VCS Branch used")
 	getVersionCmd.MarkPersistentFlagRequired("branch")
-	getVersionCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID for this release if org-wide key is used")
+	getVersionCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID or name for this release if an organization-wide key is used. A name must be unique among the active components and products of the organization. With --createcomponent, a name no component carries yet creates the component under that name. With --vcsuri, a name must be the name of a component of that repository")
 	getVersionCmd.PersistentFlags().StringVar(&action, "action", "", "Bump action name: bump | bumppatch | bumpminor | bumpmajor | bumpdate")
 	getVersionCmd.PersistentFlags().StringVar(&metadata, "metadata", "", "Version metadata")
 	getVersionCmd.PersistentFlags().StringVar(&modifier, "modifier", "", "Version modifier")
@@ -912,10 +931,10 @@ func init() {
 	getVersionCmd.PersistentFlags().BoolVar(&onlyVersion, "onlyversion", false, "(Optional) Set --onlyVersion flag to retrieve next version only and not create a release.")
 	getVersionCmd.PersistentFlags().BoolVar(&rebuild, "rebuild", false, "(Optional) Reuse the existing version assignment for this commit on this branch instead of failing the duplicate. Without this flag, getversion fails when a version was already minted for this (component, branch, commit) — guards against two CI events on the same head racing into separate releases.")
 	getVersionCmd.PersistentFlags().BoolVar(&includeLifecycle, "include-lifecycle", false, "(Optional) Select the release `lifecycle` field on the response. Off by default for back-compat — older backends don't expose this field and would reject the whole mutation. Turn on only when paired with a backend recent enough to surface lifecycle on the getNewVersion response.")
-	getVersionCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create component if it doesn't exist. Requires organization-wide read-write API key.")
+	getVersionCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create the component if it doesn't exist: looked up by --component when that is a name, otherwise by --vcsuri and --repo-path. Needs --vcsuri and a key that may create components.")
 	getVersionCmd.PersistentFlags().StringVar(&createComponentVersionSchema, "createcomponent-version-schema", "", "(Optional) Version schema for new component (e.g., 'semver'). Only used with --createcomponent. Requires organization-wide read-write API key.")
 	getVersionCmd.PersistentFlags().StringVar(&createComponentBranchVersionSchema, "createcomponent-branch-version-schema", "", "(Optional) Feature branch version schema for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
-	getVersionCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
+	getVersionCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for the new component when --component is not a name. Only used with --createcomponent. With a name in --component leave it out: that name is used, and a different value here is refused.")
 	getVersionCmd.PersistentFlags().StringVar(&perspective, "perspective", "", "(Optional) Perspective UUID. When supplied together with --createcomponent and the component does not yet exist, the new component is assigned to this perspective. Requires a FREEFORM API key with WRITE permission on the perspective. Ignored when the component already exists.")
 	// PR-data flags. The backend upserts a first-class PullRequest
 	// entity at getNewVersion time too — but only when SCE/commits are
@@ -935,6 +954,7 @@ func init() {
 	// the gate runs and any "all commits VERIFIED" rule rejects the
 	// release at create time). JSON array of ArtifactInput records —
 	// same shape addrelease accepts.
+	getVersionCmd.PersistentFlags().BoolVar(&allowImportFailure, allowImportFailureFlag, false, allowImportFailureStoreOnlyHelp)
 	getVersionCmd.PersistentFlags().StringVar(&sceArts, "scearts", "", "(Optional) JSON array of Source-Code-Entry Artifacts to attach to the SCE at version-resolution time. Same shape as `rearm addrelease --scearts`. Use this to deliver SIGNATURE + SIGNED_PAYLOAD pairs early so component CEL gates that key on signature.state see a verdict in processRelease.")
 
 	// flags for check release by hash command
@@ -1045,6 +1065,8 @@ func initConfig(cmd *cobra.Command) {
 	v.BindEnv("sessionexpiry", "REARM_SESSIONEXPIRY")
 
 	v.BindEnv("org", "REARM_ORG")
+	// bindFlags binds a dashed flag to the lower-case prefix spelling only; the documented name is this one
+	v.BindEnv(uploadCompressionFlag, uploadCompressionEnv)
 	v.BindEnv("auth", "REARM_AUTH")
 
 	bindFlags(cmd, v)
@@ -1056,6 +1078,12 @@ func initConfig(cmd *cobra.Command) {
 // Bind each cobra flag to its associated viper configuration (config file and environment variable)
 func bindFlags(cmd *cobra.Command, v *viper.Viper) {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		// --allow-import-failure is read only from the command line: neither the environment nor the
+		// config file may turn off the import check of every pipeline at once (task SAFE-16, design
+		// SAFE-9 d14)
+		if f.Name == allowImportFailureFlag {
+			return
+		}
 		// Environment variables can't have dashes in them, so bind them to their equivalent
 		// keys with underscores, e.g. --favorite-color to STING_FAVORITE_COLOR
 		if strings.Contains(f.Name, "-") {
@@ -1065,8 +1093,11 @@ func bindFlags(cmd *cobra.Command, v *viper.Viper) {
 
 		// Apply the viper config value to the flag when the flag is not set and viper has a value
 		if !f.Changed && v.IsSet(f.Name) {
-			val := v.Get(f.Name)
-			cmd.Flags().Set(f.Name, fmt.Sprintf("%v", val))
+			val := fmt.Sprintf("%v", v.Get(f.Name))
+			err := cmd.Flags().Set(f.Name, val)
+			if f.Name == uploadCompressionFlag {
+				exitOnUploadCompressionValue(cmd, val, err)
+			}
 		}
 	})
 }

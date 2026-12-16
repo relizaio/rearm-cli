@@ -1,0 +1,30 @@
+four:
+    image:
+        repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+        tag: latest
+blank:
+  image:
+
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+    tag: latest
+comment:
+  image:
+  # the image
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+deeper:
+  image:
+    pullSecrets:
+      - name: regcred
+    repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+    tag: latest
+full:
+    image:
+        registry: docker.io
+        repository: docker.io/taleodor/mafia-express:21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d
+        tag: latest
+        digest: ""
+policy:
+    image:
+        pullPolicy: Always
+last:
+  image:

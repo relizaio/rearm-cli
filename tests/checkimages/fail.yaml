@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+      - name: api
+        image: registry.example.com/team/api:1.4.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: cache
+        image: redis:6.2.4
+      - name: tool
+        image: docker.io/library/busybox:1.36
+      initContainers:
+      - name: migrate
+        image: registry.example.com:5000/tools/migrate@sha256:0000000000000000000000000000000000000000000000000000000000000000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+      - name: main
+        image: registry.example.com/team/nodigest:0.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+      - name: seed
+        image: registry.example.com/team/api@sha512:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+      - name: tpl
+        image: "{{ .Values.seed.image }}"
+      - name: empty
+        image: ""
+      - name: nokey
+        command: ["true"]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: agent
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+      - name: agent
+        image: registry.example.com/team/api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee

@@ -1,0 +1,4 @@
+svc:
+  image:
+    name: example/unknown
+    tag: "1.0"

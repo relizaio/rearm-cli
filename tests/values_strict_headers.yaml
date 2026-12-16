@@ -1,0 +1,6 @@
+ui:
+  image:
+    pullPolicy: Always
+job:
+  image:
+last: 1

@@ -384,7 +384,9 @@ var addreleaseCmd = &cobra.Command{
 	Use:   "addrelease",
 	Short: "Creates release on ReARM",
 	Long: `This CLI command would create new releases on ReARM
-			for authenticated component.`,
+			for authenticated component.
+
+` + nonImportingCommandLongHelp,
 	Run: func(cmd *cobra.Command, args []string) {
 		if debug == "true" {
 			fmt.Println("Using ReARM at", rearmUri)
@@ -436,12 +438,22 @@ var addreleaseCmd = &cobra.Command{
 		if len(perspective) > 0 {
 			body["perspective"] = perspective
 		}
+		// every decoded artifact, in decode order, for the VEX and SAFETY_CONTEXT refusal (task SAFE-16)
+		var decodedArtifacts []refEntry
 		if len(odelId) > 0 {
-			body["outboundDeliverables"] = *buildOutboundDeliverables(&filesCounter, &locationMap, &filesMap)
+			odels := *buildOutboundDeliverables(&filesCounter, &locationMap, &filesMap)
+			for i, od := range odels {
+				if arts, ok := od["artifacts"].([]Artifact); ok {
+					decodedArtifacts = append(decodedArtifacts, collectRefEntries(fmt.Sprintf("--odelartsjson[%d]", i), arts)...)
+				}
+			}
+			body["outboundDeliverables"] = odels
 		}
 
 		if commit != "" {
-			body["sourceCodeEntry"] = *buildCommitMap(&filesCounter, &locationMap, &filesMap)
+			sce := *buildCommitMap(&filesCounter, &locationMap, &filesMap)
+			decodedArtifacts = append(decodedArtifacts, collectRefEntries("--scearts", sce.Artifacts)...)
+			body["sourceCodeEntry"] = sce
 		}
 
 		if len(commits) > 0 {
@@ -465,7 +477,9 @@ var addreleaseCmd = &cobra.Command{
 			}
 		}
 		if releaseArts != "" {
-			body["artifacts"] = *buildReleaseArts(&filesCounter, &locationMap, &filesMap)
+			arts := *buildReleaseArts(&filesCounter, &locationMap, &filesMap)
+			decodedArtifacts = append(decodedArtifacts, collectRefEntries("--releasearts", arts)...)
+			body["artifacts"] = arts
 		}
 
 		if fsBomPath != "" {
@@ -526,6 +540,7 @@ var addreleaseCmd = &cobra.Command{
 			fmt.Println(string(jsonBody))
 		}
 
+		refuseNonImportingEntries("addrelease", decodedArtifacts)
 		printGraphQLMultipart(rearm.AddReleaseProgrammatic_Operation, map[string]interface{}{"releaseInputProg": body}, locationMap, filesMap)
 	},
 }
@@ -545,7 +560,7 @@ func init() {
 	addreleaseCmd.MarkPersistentFlagRequired("version")
 	addreleaseCmd.MarkPersistentFlagRequired("branch")
 	addreleaseCmd.PersistentFlags().StringVar(&endpoint, "endpoint", "", "Test endpoint for this release")
-	addreleaseCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID for this release if org-wide key is used")
+	addreleaseCmd.PersistentFlags().StringVar(&component, "component", "", "Component UUID or name for this release if an organization-wide key is used. A name must be unique among the active components and products of the organization. With --createcomponent, a name no component carries yet creates the component under that name. With --vcsuri, a name must be the name of a component of that repository")
 	addreleaseCmd.PersistentFlags().StringVar(&vcsUri, "vcsuri", "", "URI of VCS repository")
 	addreleaseCmd.PersistentFlags().StringVar(&repoPath, "repo-path", "", "Repository path for monorepo components")
 	addreleaseCmd.PersistentFlags().StringVar(&vcsDisplayName, "vcs-display-name", "", "Display name for VCS repository (optional, used when auto-creating VCS)")
@@ -576,12 +591,13 @@ func init() {
 	addreleaseCmd.PersistentFlags().StringArrayVar(&odelArtsJson, "odelartsjson", []string{}, "Deliverable Artifacts json array (multiple allowed, use a json array for each deliverable)")
 	addreleaseCmd.PersistentFlags().StringVar(&releaseArts, "releasearts", "", "Release Artifacts json array")
 	addreleaseCmd.PersistentFlags().StringVar(&sceArts, "scearts", "", "Source Code Entry Artifacts json array")
+	addreleaseCmd.PersistentFlags().BoolVar(&allowImportFailure, allowImportFailureFlag, false, allowImportFailureStoreOnlyHelp)
 	addreleaseCmd.PersistentFlags().StringVar(&lifecycle, "lifecycle", "DRAFT", "Lifecycle of release - set to 'REJECTED' for failed releases, otherwise 'DRAFT' or 'ASSEMBLED' are possible options (optional, default value is 'DRAFT').")
 	addreleaseCmd.PersistentFlags().StringVar(&stripBom, "stripbom", "true", "(Optional) Set --stripbom false to disable striping bom for digest matching.")
-	addreleaseCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create component if it doesn't exist. Requires organization-wide read-write API key.")
+	addreleaseCmd.PersistentFlags().BoolVar(&createComponentIfMissing, "createcomponent", false, "(Optional) Create the component if it doesn't exist: looked up by --component when that is a name, otherwise by --vcsuri and --repo-path. Needs --vcsuri and a key that may create components.")
 	addreleaseCmd.PersistentFlags().StringVar(&createComponentVersionSchema, "createcomponent-version-schema", "", "(Optional) Version schema for new component (e.g., 'semver'). Only used with --createcomponent. Requires organization-wide read-write API key.")
 	addreleaseCmd.PersistentFlags().StringVar(&createComponentBranchVersionSchema, "createcomponent-branch-version-schema", "", "(Optional) Feature branch version schema for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
-	addreleaseCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for new component. Only used with --createcomponent. Requires organization-wide read-write API key.")
+	addreleaseCmd.PersistentFlags().StringVar(&createComponentName, "createcomponent-name", "", "(Optional) Display name for the new component when --component is not a name. Only used with --createcomponent. With a name in --component leave it out: that name is used, and a different value here is refused.")
 	addreleaseCmd.PersistentFlags().StringVar(&perspective, "perspective", "", "(Optional) Perspective UUID. When supplied together with --createcomponent and the component does not yet exist, the new component is assigned to this perspective. Requires a FREEFORM API key with WRITE permission on the perspective. Ignored when the component already exists.")
 	addreleaseCmd.PersistentFlags().BoolVar(&rebuildRelease, "rebuild", false, "(Optional) Allow rebuilding release on repeated CI reruns. Default is false. A rebuild uploads a new SBOM: if your generator pins serialNumber, it must also increment version per build, otherwise the upload is refused; alternatively let the generator mint a fresh serial number.")
 	// PR-data flags. When run from CI on a PR build, the workflow can

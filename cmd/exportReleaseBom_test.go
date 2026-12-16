@@ -349,7 +349,7 @@ func TestScoreReleaseBomSendsTheProfilesAndTheOrganizationDefaultMetadata(t *tes
 	report := `{"reportVersion":1,"profiles":[]}`
 	s, _ := releaseBomWorld(t, scoreAnswer(report))
 	stdout, stderr, code := runReleaseBomCmd(t, newScoreReleaseBomCmd, "--component", "my-product", "--version", "1.2.3",
-		"--profile", "cisa-2026", "--profile", "fda")
+		"--profile", "cisa-2026", "--profile", "fda-premarket", "--profile", "fda")
 	if code != 0 || stdout != report || stderr != "" {
 		t.Fatalf("the report verbatim on stdout, got %d %q %q", code, stdout, stderr)
 	}
@@ -360,7 +360,7 @@ func TestScoreReleaseBomSendsTheProfilesAndTheOrganizationDefaultMetadata(t *tes
 	want := map[string]interface{}{"componentId": "my-product", "version": "1.2.3", "tldOnly": true, "ignoreDev": false,
 		"structure": "FLAT", "belongsTo": nil, "excludeCoverageTypes": []string{"DEV", "TEST", "BUILD_TIME"},
 		"includeSupportMetadata": nil, "includeInternalMetadata": nil, "excludeFileComponents": false,
-		"profiles": []string{"cisa-2026", "fda"}}
+		"profiles": []string{"cisa-2026", "fda-premarket", "fda"}}
 	if !jsonEqual(t, want, calls[0].Variables) {
 		t.Fatalf("\nwant %v\ngot  %v", want, calls[0].Variables)
 	}

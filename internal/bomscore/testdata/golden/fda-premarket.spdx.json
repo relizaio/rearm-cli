@@ -25,7 +25,7 @@
   },
   "profiles": [
     {
-      "key": "fda",
+      "key": "fda-premarket",
       "title": "FDA Premarket SBOM (2026)",
       "source": {
         "title": "FDA, \"Cybersecurity in Medical Devices: Quality Management System Considerations and Content of Premarket Submissions\", section V.A.4(b)",
@@ -33,7 +33,7 @@
         "date": "2026-02-03",
         "url": "https://www.fda.gov/media/119933/download"
       },
-      "ruleSetVersion": "2",
+      "ruleSetVersion": "3",
       "verdict": "NOT_READY",
       "score": 90,
       "summary": {

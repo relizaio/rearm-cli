@@ -150,7 +150,7 @@ Flags stand for:
 - **-i** - flag for component api id (required).
 - **-k** - flag for component api key (required).
 - **-b** - flag to denote branch (required). If the branch is not recorded yet, ReARM will attempt to create it.
-- **component** - flag to denote component uuid (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used.
+- **component** - flag to denote component uuid or name (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used. A name must be unique among the active components and products of the organization. With `--createcomponent`, a name no component carries yet creates the component under that name. With `--vcsuri`, a name must be the name of a component of that repository.
 - **--pin** - flag to denote branch pin (optional for existing branches, required for new branches). If supplied for an existing branch and pin is different from current, it will override current pin.
 - **--vcsuri** - flag to denote vcs uri (optional). This flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
 - **--vcstype** - flag to denote vcs type (optional). Supported values: git, svn, mercurial. As with vcsuri, this flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
@@ -168,10 +168,10 @@ Flags stand for:
 - **--rebuild** - boolean flag to opt in to reusing an existing version assignment for this commit on this branch (optional). Default is false. Without this flag, getversion fails when a version was already minted for this `(component, branch, commit)` tuple — guards CI against two events on the same head (e.g. `push` and `pull_request`) racing into separate releases. With `--rebuild`, the existing version is returned, so an intentional re-issue of an artifact for the same commit stays idempotent. No effect when `--commit` is not supplied (manual mints, marketing-version requests).
 - **--repo-path** - Repository path for monorepo components (optional).
 - **--action** - Bump action name: bump | bumppatch | bumpminor | bumpmajor | bumpdate (optional).
-- **--createcomponent** - flag to create component if it doesn't exist (optional). **Requires organization-wide read-write API key.** When set, if the component identified by `--vcsuri` (and optionally `--repo-path`) doesn't exist, it will be automatically created.
+- **--createcomponent** - flag to create component if it doesn't exist (optional). Looked up by `--component` when that is a name, otherwise by `--vcsuri` (and optionally `--repo-path`). Needs `--vcsuri` and a key that may create components. **Requires organization-wide read-write API key.** When set and the component doesn't exist, it will be automatically created.
 - **--createcomponent-version-schema** - version schema for the new component (optional). Only used with `--createcomponent`. Supported values: semver, calver_reliza, calver_ubuntu, calver_yy_mm, calver_yyyy_mm, calver_yy_0m, calver_yyyy_0m, custom based on options in Reliza Versioning (see [here](https://github.com/relizaio/versioning?tab=readme-ov-file#25-known-version-elements)). **Requires organization-wide read-write API key.**
 - **--createcomponent-branch-version-schema** - feature branch version schema for the new component (optional). Only used with `--createcomponent`. Same supported values as `--createcomponent-version-schema`. **Requires organization-wide read-write API key.**
-- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`. If not set, ReARM will derive the name from the VCS URI. **Requires organization-wide read-write API key.**
+- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`, when `--component` is not a name. If not set, ReARM will derive the name from the VCS URI. With a name in `--component` leave it out: that name is used, and a different value here is refused. **Requires organization-wide read-write API key.**
 - **--vcs-display-name** - Display name for VCS repository (optional, used when auto-creating VCS - if not set when auto-creating VCS would resolve to ReARM defaults).
 - **--perspective** - perspective UUID (optional). When supplied together with `--createcomponent` and the component does not yet exist, the auto-created component is assigned to this perspective. **Requires a FREEFORM API key with WRITE permission on the perspective (or a broader scope that covers it)** — organization-wide read-write keys are also accepted because they cover any perspective implicitly. Ignored when the component already exists.
 - **--pr-identity** - SCM-side identity of the PR / MR / change-list (optional, string). When set together with source code entry input (commit/sce details) and **without** `--onlyversion`, getversion also upserts a first-class PullRequest entity in ReARM keyed by `(target VCS, identity)` and advances its head to the SCE just persisted. Same flag set is also accepted on `addrelease` (see `addrelease` use case below); the upsert is idempotent on `(targetVcs, identity)` so running both is safe.
@@ -254,9 +254,11 @@ The addrelease command supports three types of artifacts, each serving a differe
    - Use when: The artifact describes or documents the release as a whole
 
 3. **Deliverable Artifacts (`--odelartsjson`)**: Artifacts attached to specific deliverables
-   - Examples: SBOMs, attestations, signatures, VEX documents
+   - Examples: SBOMs, attestations, signatures
    - Use when: The artifact is specific to a deliverable (container, binary, package)
    - Note: Must have one `--odelartsjson` entry per `--odelid` deliverable
+
+A VEX or SAFETY_CONTEXT artifact is refused in any of these lists: `addrelease` stores it but never imports it. Upload it with `addartifact` once the release's SBOM is indexed (see "Add a VEX or SAFETY_CONTEXT Document"). `--allow-import-failure`, given on the command line, sends it anyway, stored without an import.
 
 **Using Tags on Artifacts:**
 
@@ -321,7 +323,7 @@ Flags stand for:
 - **-b** - flag to denote branch (required). If branch is not recorded yet, ReARM will attempt to create it.
 - **-v** - version (required). Note that ReARM will reject the call if a release with this exact version is already present for this component.
 - **endpoint** - flag to denote test endpoint URI (optional). This would be useful for systems where every release gets test URI.
-- **component** - flag to denote component uuid (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used.
+- **component** - flag to denote component uuid or name (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used. A name must be unique among the active components and products of the organization. With `--createcomponent`, a name no component carries yet creates the component under that name. With `--vcsuri`, a name must be the name of a component of that repository.
 - **vcsuri** - flag to denote vcs uri (optional). Currently this flag is needed if we want to set a commit for the release. However, soon it will be needed only if the vcs uri is not yet set for the component.
 - **commit** - flag to denote vcs commit id or hash (optional). This is needed to provide source code entry metadata into the release.
 - **commitmessage** - flag to denote vcs commit subject (optional). Alongside *commit* flag this would be used to provide source code entry metadata into the release.
@@ -366,10 +368,10 @@ Sample entry for external storage:
 - **--odelversion** - Deliverable version, if different from release (multiple allowed, optional).
 - **--tagsarr** - Deliverable Tag Key-Value Pairs (multiple allowed, separate several tag key-value pairs for one Deliverable with commas, and seprate key-value in a pair with colon, optional).
 - **--stripbom** - flag to toggle stripping of bom metadata for hash comparison (optional). Default is true. Supported values: true|false.
-- **--createcomponent** - flag to create component if it doesn't exist (optional). **Requires organization-wide read-write API key.** When set, if the component identified by `--vcsuri` (and optionally `--repo-path`) doesn't exist, it will be automatically created.
+- **--createcomponent** - flag to create component if it doesn't exist (optional). Looked up by `--component` when that is a name, otherwise by `--vcsuri` (and optionally `--repo-path`). Needs `--vcsuri` and a key that may create components. **Requires organization-wide read-write API key.** When set and the component doesn't exist, it will be automatically created.
 - **--createcomponent-version-schema** - version schema for the new component (optional). Only used with `--createcomponent`. Supported values: semver, calver_reliza, calver_ubuntu, calver_yy_mm, calver_yyyy_mm, calver_yy_0m, calver_yyyy_0m, custom based on options in Reliza Versioning (see [here](https://github.com/relizaio/versioning?tab=readme-ov-file#25-known-version-elements)). **Requires organization-wide read-write API key.**
 - **--createcomponent-branch-version-schema** - feature branch version schema for the new component (optional). Only used with `--createcomponent`. Same supported values as `--createcomponent-version-schema`. **Requires organization-wide read-write API key.**
-- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`. If not set, ReARM will derive the name from the VCS URI. **Requires organization-wide read-write API key.**
+- **--createcomponent-name** - display name for the new component (optional). Only used with `--createcomponent`, when `--component` is not a name. If not set, ReARM will derive the name from the VCS URI. With a name in `--component` leave it out: that name is used, and a different value here is refused. **Requires organization-wide read-write API key.**
 - **--perspective** - perspective UUID (optional). When supplied together with `--createcomponent` and the component does not yet exist, the auto-created component is assigned to this perspective. Requires a FREEFORM API key with WRITE permission on the perspective (or a broader scope that covers it). Ignored when the component already exists. FREEFORM keys may also be used without `--perspective` to reach existing components whose scope (organization, perspective, or component) is covered by the key's permissions.
 - **--vcs-display-name** - Display name for VCS repository (optional, used when auto-creating VCS - if not set when auto-creating VCS would resolve to ReARM defaults).
 - **vcstype** - flag to denote vcs type (optional). Supported values: git, svn, mercurial. This flag is needed if we want to set a commit for the release only if the vcs uri is not yet set for the component and we're creating a new component with new vcs uri.
@@ -382,6 +384,17 @@ Sample entry for external storage:
 - **--pr-endpoint** - URL of the PR in the upstream SCM (optional).
 
 Note that multiple deliverables per release are supported. In which case deliverable specific flags (odelid, odelbuildid, odelbuilduri, odelcimeta, odeltype, odeldigests, odelartsjson must be repeated for each deliverable).
+
+**Compressed uploads:**
+
+Every command that uploads artifact files (`addrelease`, `addreleases`, `addartifact`, `addodeliverable`, `getversion` with artifacts, `agent session add-artifact`, and the reports of `agent session open` and `agent session close`) compresses large text files automatically:
+
+- A file is sent gzip-compressed when its last extension (any case) is one of `json`, `xml`, `txt`, `md`, `yaml`, `yml`, `csv`, `tsv`, `sarif`, `spdx`, `rdf`, `html`, `htm`, `log`, `jsonl`, `ndjson`, `svg` (so `bom.cdx.json` qualifies), it is at least 102400 bytes (100 KB), and compressing makes it smaller. Every other file, a file without an extension and an already compressed file such as `sbom.json.gz` are sent as they are.
+- It happens only when the ReARM server supports compressed uploads; the CLI reads that from the server's public schema once per run. Against a server that does not, every file is sent as it is and the upload works as before.
+- The server unpacks the files before anything reads them: the stored file, its name and its digests are those of the original file.
+- The server's upload limit applies to the unpacked size of the files of one request, so compression makes the transfer smaller but does not let larger files in. A request refused for that reason names the unpacked size in its message.
+- To switch compression off, use any of `--upload-compression off`, the environment variable `REARM_UPLOAD_COMPRESSION=off`, or the key `upload-compression: off` in a YAML config file (`--config`). The default is `auto`; any other value is refused before anything is sent.
+- With `--debug true` the CLI prints one line per file on stderr, for example `upload compression: bom.json 307200 -> 21934 bytes (gzip)` or `upload compression: logo.png 52113 bytes sent as is (format not compressed)`.
 
 For sample of how to use workflow in CI, refer to the ReARM Add Release GitHub Action [here](https://github.com/relizaio/rearm-add-release).
 
@@ -459,13 +472,13 @@ Flags stand for:
 - **--includeinternalmetadata** - include ReARM's internal metadata (default `false`).
 - **--outfile** - write the document to this file (parent directories are created) and print its path, instead of writing the document to stdout.
 
-`scorereleasebom` scores the same merged SBOM on the server and writes the report JSON, the same report as `rearm bomutils score --format json` (see [Score an SBOM](docs/bomutils.md#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)), to stdout, without downloading the document. It takes the release and merge flags above (not `--mediatype`, `--outfile` or the metadata flags) and **--profile** (required, repeatable: `cisa-2026`, `ntia-2021`, `fda`). It exits 0 whenever a report came back, ready or not; a refused score prints `Error: score refused: <reason>: <message>` and exits 1.
+`scorereleasebom` scores the same merged SBOM on the server and writes the report JSON, the same report as `rearm bomutils score --format json` (see [Score an SBOM](docs/bomutils.md#95-score-an-sbom-against-cisa-ntia-and-fda-minimum-elements)), to stdout, without downloading the document. It takes the release and merge flags above (not `--mediatype`, `--outfile` or the metadata flags) and **--profile** (required, repeatable: `cisa-2026`, `ntia-2021`, `fda-premarket`; on an older server that refuses `fda-premarket`, use `fda`). It exits 0 whenever a report came back, ready or not; a refused score prints `Error: score refused: <reason>: <message>` and exits 1.
 
 ```bash
-rearm scorereleasebom --releaseid release_uuid --profile cisa-2026 --profile fda
+rearm scorereleasebom --releaseid release_uuid --profile cisa-2026 --profile fda-premarket
 ```
 
-Support metadata: `scorereleasebom` scores the document the organization's default gives (as the Score button of the UI does), while `exportreleasebom` leaves support metadata out unless `--includesupportmetadata` is passed. In an organization that discloses support metadata the two can therefore differ on the support checks of the `fda` profile.
+Support metadata: `scorereleasebom` scores the document the organization's default gives (as the Score button of the UI does), while `exportreleasebom` leaves support metadata out unless `--includesupportmetadata` is passed. In an organization that discloses support metadata the two can therefore differ on the support checks of the `fda-premarket` profile.
 
 Errors (an unknown release or version, a missing permission, a bad flag value) print one `Error:` line on stderr and exit 1.
 
@@ -693,7 +706,7 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
 ```
 
 Flags stand for:
-- **--component** - flag to specify component uuid, which can be obtained from the component settings on ReARM UI (either this flag, vcsuri, or component's API key must be used).
+- **--component** - flag to specify component uuid, which can be obtained from the component settings on ReARM UI, or the component name (either this flag, vcsuri, or component's API key must be used).
 - **--vcsuri** - URI of VCS repository for VCS-based component resolution (optional, alternative to component UUID).
 - **--repo-path** - Repository path for monorepo components (optional, use with vcsuri when multiple components share one repository).
 - **--livebranches** - base64'd list of git branches, for local branches use `git branch --format=\"%(refname)\" | base64 -w 0` to obtain, for remote branches use `git branch -r --format=\"%(refname)\" | base64 -w 0`. Choose between local and remote branches based on your CI context. Mutually exclusive with *--livebranchesfile*.
@@ -703,6 +716,17 @@ Flags stand for:
 ## 8. Use Case: Add Outbound Deliverables to Release
 
 This use case adds outbound deliverables to a ReARM Release. Release must be in Pending or Draft lifecycle.
+
+Accepted keys: a component API key (for releases of its own component), an organization read-write key, or a Free Form
+key, personal key or GitHub Actions identity (`--auth github-oidc`) that may write the release's component: write
+permission on the organization, on a perspective that contains the component, or on the component itself. A permission
+on the release or branch alone is not enough. A personal key also needs its owner to hold that permission, and what it
+adds is recorded as the owner's. A release whose component the key may not write (a read-only key included), or a
+release that is not of the component named with `--component`, gets the answer a release that does not exist gets:
+`Release not found. Provide either 'release' UUID or 'component' + 'version'.`
+When `--component` names a component the key may not write, the answer is the one a missing component gets:
+`Component not found in this organization`. A component API key that names another component, and any other key type
+(organization read-only, instance or cluster keys), is refused with `Not authorized`.
 
 Sample command:
 
@@ -720,7 +744,7 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
 ```
 
 Flags stand for:
-- **--component** - Component UUID for this release, required if organization wide API Key is used
+- **--component** - Component UUID for this release, required with --version unless a component API key is used (with --releaseid it is optional)
 - **--cpuarr** - Array of CPU architectures supported by this Deliverable (optional, multiple allowed)
 - **--dateend** - Deliverable Build End date and time (optional, multiple allowed)
 - **--datestart** - Deliverable Build Start date and time (optional, multiple allowed)
@@ -796,6 +820,13 @@ getversion --vcsuri "github.com/myorg/myapp" -b "main"
 ```bash
 getversion --vcsuri "github.com/myorg/myrepo" --repo-path "frontend" -b "main"
 ```
+
+**Several artifacts from one folder**: give each its own component and name it with `--component`:
+```bash
+getversion --component "myrepo-api" --vcsuri "github.com/myorg/myrepo" --repo-path "." -b "main" --createcomponent --createcomponent-version-schema semver --createcomponent-branch-version-schema Branch.Micro
+getversion --component "myrepo-worker" --vcsuri "github.com/myorg/myrepo" --repo-path "." -b "main" --createcomponent --createcomponent-version-schema semver --createcomponent-branch-version-schema Branch.Micro
+```
+Without `--component`, `--vcsuri` and `--repo-path` name one component only while a single component is bound to that path.
 
 ---
 
@@ -970,28 +1001,66 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
     }]'
 ```
 
-### Add a VEX Document
+### Add a VEX or SAFETY_CONTEXT Document
 
-A VEX (Vulnerability Exploitability eXchange) document is uploaded as a regular artifact with `type` set to `VEX`. The target release must already have at least one SBOM artifact, otherwise the upload fails. The optional `vexScope`, `vexImportMode`, and `userIssuerClassOverride` fields control how the VEX is imported; omit them to use the backend defaults (`COMPONENT` scope, `AUTO_ACCEPT` mode).
+A VEX (Vulnerability Exploitability eXchange) document or a SAFETY_CONTEXT document (a CycloneDX 2.x JSON snapshot of declared safety levels) is uploaded as a regular artifact with `type` set to `VEX` or `SAFETY_CONTEXT`; the server imports it into the release. The optional `importScope`, `importMode` and `userIssuerClassOverride` fields control the import (see "Import fields" below); omit them to use the defaults (`COMPONENT` scope, `AUTO_ACCEPT` mode).
+
+**Order: SBOM first.** The release's SBOM must be indexed before the import runs. Upload the SBOM in its own `addartifact` (or `addrelease`) call, then the VEX or SAFETY_CONTEXT; an SBOM in the same call does not count. `--wait-for-sbom 10m` retries the upload until the SBOM is indexed (nothing is stored while the server refuses):
 
 ```bash
-docker run --rm registry.relizahub.com/library/rearm-cli    \
-    addartifact    \
-    -i component_or_organization_wide_rw_api_id    \
-    -k component_or_organization_wide_rw_api_key    \
-    --component c6c3223f-7ad0-4d99-a69e-5afa151c71ca    \
-    --version 1.0.5    \
-    --artifacts '[{
-      "filePath": "./vendor-vex.cdx.json",
-      "type": "VEX",
-      "bomFormat": "CYCLONEDX",
-      "storedIn": "REARM",
-      "displayIdentifier": "vendor-vex",
-      "vexScope": "RELEASE",
-      "vexImportMode": "STAGE",
-      "userIssuerClassOverride": "VENDOR"
-    }]'
+rearm addartifact -i "$REARM_API_ID" -k "$REARM_API_KEY" -u "$REARM_URL" \
+    --component c6c3223f-7ad0-4d99-a69e-5afa151c71ca --version 1.0.5 \
+    --artifacts '[{"filePath": "./sbom.cdx.json", "type": "BOM", "bomFormat": "CYCLONEDX", "displayIdentifier": "sbom"}]'
+
+rearm addartifact -i "$REARM_API_ID" -k "$REARM_API_KEY" -u "$REARM_URL" \
+    --component c6c3223f-7ad0-4d99-a69e-5afa151c71ca --version 1.0.5 \
+    --wait-for-sbom 10m \
+    --artifacts '[{"filePath": "./vendor-vex.cdx.json", "type": "VEX", "displayIdentifier": "vendor-vex", "importScope": "COMPONENT", "importMode": "STAGE"}]'
 ```
+
+A SAFETY_CONTEXT document is uploaded the same way:
+
+```bash
+rearm addartifact -i "$REARM_API_ID" -k "$REARM_API_KEY" -u "$REARM_URL" \
+    --component c6c3223f-7ad0-4d99-a69e-5afa151c71ca --version 1.0.5 \
+    --artifacts '[{"filePath": "./safety-context.cdx.json", "type": "SAFETY_CONTEXT", "displayIdentifier": "iec62304-classes", "importScope": "COMPONENT"}]'
+```
+
+**Who can make an import take effect.** Any key that may add artifacts to the release can upload the document. A statement or level takes effect automatically only when the uploading key itself holds Finding Analysis write at the import scope: on the release for `RELEASE`, on the component for `COMPONENT`, at the organization for `BRANCH` and `ORG`; `RESOURCE_GROUP` never takes effect automatically. Otherwise it is staged for review (reason `NO_FINDING_ANALYSIS_WRITE` in the summary); other reasons can stage it too, and the summary names them. Component keys and organization-wide read-write keys never hold Finding Analysis write: use a FREEFORM key granted it at the scope you import to. A personal (USER) key holds only what both the key and its owner hold now. A `userIssuerClassOverride` that raises trust (`THIRD_PARTY`, then `VENDOR`, then `SELF`) also needs that permission; without it the override is ignored and the summary says so. After `rearm login`, the key the session is bound to is judged.
+
+**The import summary.** stdout keeps the JSON answer; for each VEX or SAFETY_CONTEXT artifact the CLI prints the server's import summary on stderr, then a final check line, for example:
+
+```
+import VEX --artifacts[0] "vendor-vex" artifact 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b: IMPORTED
+  total=12 auto-accepted=0 staged=9 unchanged=- unmatched=3 errored=0 auto-rejected=0 attestations-deferred=0 awaiting-sbom=-
+  staged-by-reason: NO_FINDING_ANALYSIS_WRITE=9
+  note: the uploading key does not hold Finding Analysis write at the import scope; these statements wait for review
+import check passed: 1 of 1 VEX/SAFETY_CONTEXT artifacts imported
+```
+
+An artifact counts as imported when the server stored at least one of its statements (auto-accepted, staged, auto-rejected or unchanged). Statements that matched no component of the release's SBOM, errored statements and an unreadable document import nothing.
+
+**Exit codes:**
+
+| Exit | Meaning |
+|---|---|
+| 0 | every VEX or SAFETY_CONTEXT artifact imported something (or the upload completed and `--allow-import-failure` was given) |
+| 1 | the call did not complete or nothing was sent: an input error, the server refused the call, the server refused the CLI's question about which import result fields it reports, a transport error, or `--wait-for-sbom` ran out |
+| 3 | the upload completed, but an artifact imported nothing or its result is unknown; the artifacts are stored, so a re-run uploads them again |
+
+**Flags for the import:**
+
+- **--allow-import-failure** - exit 0 even when a VEX or SAFETY_CONTEXT artifact imported nothing or its result is unknown (the summary is still printed); also uploads such an artifact on a source code entry or nested under another artifact, unchecked. It is read only from the command line: `REARM_ALLOW_IMPORT_FAILURE` and the config file do not set it, so put it on the step's own command. It does not cover a server that refuses the CLI's question about which import result fields it reports: the CLI then uploads nothing and exits 1 with "Error: could not read which import result fields this server reports: ...; nothing was uploaded", with or without this flag, and re-running the step is safe.
+- **--wait-for-sbom** - retry the upload while the release has no indexed SBOM, for at most this long (e.g. `10m`); `0` (the default) does not wait.
+
+**What is refused before any request:**
+
+- an artifact field this CLI does not know (upgrade the CLI for a field the server added later);
+- `--artifacts` together with `--releasearts`, `--deliverablearts` or `--scearts` (put release artifacts in `--releasearts`);
+- a VEX or SAFETY_CONTEXT artifact on a source code entry (`--scearts`) or nested under another artifact, unless `--allow-import-failure` is given, because its result cannot be checked; use `--releasearts` (the import runs against the release either way);
+- a `digestRecords` scope `AS_UPLOADED`, `RAW_OCI_STORAGE` or `REARM`: ReARM computes those.
+
+`addrelease`, `addreleases`, `addodeliverable` and `getversion` store a VEX or SAFETY_CONTEXT artifact but never import it, so they refuse one unless `--allow-import-failure` is given (then each such artifact gets a notice and the call runs as before). Upload it with `addartifact` once the release's SBOM is indexed.
 
 **Flags:**
 
@@ -1001,7 +1070,7 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
 - **--component** - flag to denote component uuid (optional). Required if organization-wide read-write key is used, ignored if component specific api key is used
 - **--version** - release version to add artifacts to (either version+component or release uuid must be provided)
 - **--release** - release UUID to add artifacts to (alternative to version+component)
-- **--artifacts** - artifacts JSON array for simple mode (optional). Defaults to release artifacts. Mutually exclusive with specific artifact type flags
+- **--artifacts** - artifacts JSON array for simple mode (optional). Defaults to release artifacts. Cannot be combined with `--releasearts`, `--deliverablearts` or `--scearts` (refused before any request)
 - **--releasearts** - release artifacts JSON array (optional). Artifacts attached directly to the release
 - **--deliverablearts** - deliverable artifacts JSON array (optional). Each entry must specify deliverable UUID and artifacts. Format:
 ```json
@@ -1034,15 +1103,19 @@ All artifact objects follow the same format as in `addrelease`:
 }
 ```
 
-**VEX Artifact Fields:**
+`status` and `digestRecords` (`[{"algo": "SHA_256", "digest": "<hex>", "scope": "ORIGINAL_FILE"}]`, scope `ORIGINAL_FILE` or `OCI_STORAGE`) are also accepted.
 
-When `type` is `VEX`, three optional fields control the inbound VEX import. All may be omitted to accept the backend defaults:
+**Import fields (VEX and SAFETY_CONTEXT):**
+
+When `type` is `VEX` or `SAFETY_CONTEXT`, three optional fields control the import. All may be omitted to accept the defaults:
 
 | Field | Values | Default | Meaning |
 |---|---|---|---|
-| `vexScope` | `ORG`, `RESOURCE_GROUP`, `COMPONENT`, `BRANCH`, `RELEASE` | `COMPONENT` | How broadly the imported VEX claim applies |
-| `vexImportMode` | `AUTO_ACCEPT`, `STAGE`, `REJECT` | `AUTO_ACCEPT` | Whether matched statements are applied directly, staged for review, or rejected |
-| `userIssuerClassOverride` | `SELF`, `VENDOR`, `THIRD_PARTY` | derived from upload context | Overrides the heuristically-derived issuer class |
+| `importScope` | `ORG`, `RESOURCE_GROUP`, `COMPONENT`, `BRANCH`, `RELEASE` | `COMPONENT` | How broadly the imported statements apply |
+| `importMode` | `AUTO_ACCEPT`, `STAGE`, `REJECT` | `AUTO_ACCEPT` | Whether matched statements are applied directly, staged for review, or rejected |
+| `userIssuerClassOverride` | `SELF`, `VENDOR`, `THIRD_PARTY` | derived from upload context | Overrides the derived issuer class; raising trust needs Finding Analysis write at the import scope |
+
+`vexScope` and `vexImportMode` are deprecated aliases of `importScope` and `importMode`; they are still sent, with a notice, and the generic field wins when both are set.
 
 **Common Use Cases:**
 
@@ -1228,7 +1301,7 @@ rearm pullrequest upsert \
 | Key type | How target VCS is resolved |
 |---|---|
 | `COMPONENT` | Implicit — the key identifies its component. `--component` / `--vcsuri` are not needed (and `--component` must match the bound component if supplied). |
-| `ORGANIZATION_RW` / `FREEFORM` | Supply either `--component <uuid>` or `--vcsuri` (+ `--repo-path`). When both are present, `--component` wins. |
+| `ORGANIZATION_RW` / `FREEFORM` | Supply either `--component <uuid or name>` or `--vcsuri` (+ `--repo-path`). When both are present, `--component` wins. |
 
 **Flags:**
 
@@ -1237,7 +1310,7 @@ rearm pullrequest upsert \
 - **-u** - ReARM server URI (required).
 - **--identity** - SCM-side identity of the PR / MR / change-list (required, string). GitHub PR numbers (`"42"`), GitLab MR iids, Gerrit change-ids — all flow through the same flag. Identity is opaque to ReARM; uniqueness is enforced jointly with the target VCS repository.
 - **--state** - PR state (required). Supported values: `OPEN`, `CLOSED`, `MERGED`.
-- **--component** - Component UUID (optional). Required for ORG_RW/FREEFORM keys when not using `--vcsuri`. Not needed for COMPONENT keys (component is implicit). Mutually exclusive with `--vcsuri`.
+- **--component** - Component UUID or name (optional). Required for ORG_RW/FREEFORM keys when not using `--vcsuri`. Not needed for COMPONENT keys (component is implicit). An unknown name is an error; the pull request is not registered by repository instead. With a name, `--vcsuri` must be that component's repository; with a UUID it is ignored.
 - **--vcsuri** - VCS repository URI (optional). For ORG_RW/FREEFORM keys when `--component` is not supplied. The repo is auto-created in ReARM if it doesn't already exist. Not used by COMPONENT keys.
 - **--repo-path** - Repository path for monorepo components (optional, used with `--vcsuri`).
 - **--vcs-display-name** - Display name for the VCS repository (optional, used with `--vcsuri` when auto-creating).

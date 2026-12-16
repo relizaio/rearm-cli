@@ -1,0 +1,6 @@
+base: &base
+  repository: example/unknown
+svc:
+  image:
+    <<: *base
+    tag: "1.0"

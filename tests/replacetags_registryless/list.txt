@@ -1,0 +1,10 @@
+registry.example.com/team/app:2.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+docker.io/example/notag@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+docker.io/example/nodigest:1.0
+docker.io/example/upper:1.0@sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+example/twice:1.25@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+docker.io/example/twice:1.26@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+example/same:3.1@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+docker.io/example/same:3.1@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+docker.io/example/numeric:1.10@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+docker.io/example/odd:a"b@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

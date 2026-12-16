@@ -371,6 +371,10 @@ for those roles are offered, and nothing when none match or none is open.
 Without --role every role is considered. The declaration is remembered
 for this session, so a following 'task assign' passes the same roles.
 
+With no offer, a queued task the same-agent rule keeps from this session (its agent made the
+task's last sign-off and the role requires a distinct agent) prints one line on stderr, once;
+stdout stays null.
+
 ` + promptByVersionHelp,
 	Run: func(cmd *cobra.Command, args []string) {
 		requirePromptFlags(nextPromptFlags)
@@ -393,6 +397,11 @@ for this session, so a following 'task assign' passes the same roles.
 		if offered == nil && len(roles) > 0 {
 			fmt.Fprintf(os.Stderr, "rearm: no open task for roles %s (names are per board; "+
 				"'rearm agent board roleconfig list' shows them)\n", strings.Join(roles, ", "))
+		}
+		if offered == nil {
+			// A queued task the same-agent rule keeps from this session is told once (task TPF-392).
+			board, _ := variables["boardUuid"].(string)
+			tellBarredAfterNext(taskSessionUuid, board, roles)
 		}
 		emitJson(offered)
 	},
@@ -922,19 +931,23 @@ var agentTaskShowCmd = &cobra.Command{
 	Short: "Show a task, or several in one request, with assignment, sign-offs and returns",
 	Long: `Shows one task, or several in one request (at most 100), printed as an array in the order
 given; a task the key cannot read is absent. To read a board's tasks by status use task list, one
-request for all of them: reading tasks one by one spends the rate limit.`,
+request for all of them: reading tasks one by one spends the rate limit.
+
+A queued task that is not being taken says why on stderr (notTaken), as do a standing same-agent
+allowance and each sign-off made under one (task allow-same-agent).`,
 	Args: cobra.RangeArgs(1, 100),
 	Run: func(cmd *cobra.Command, args []string) {
 		op, vars, key := taskShowRequest(args)
 		// With --session, what it prints is recorded as read by that session (RD2-34): the acknowledgement its
 		// sign-off sends. Without it, nothing is recorded.
-		read := runGqlTasksRead(op, vars, key)
+		read := runTaskShowRead(op, vars, key)
 		rememberSeenFromRead(taskShowSession, read)
 		printBaseMoved(read)
 		printWaiverLines(read)
 		printCarriedDesign(read)
 		printConditionSkips(read)
 		printAnswerConfirmations(read)
+		printSameAgent(read)
 	},
 }
 

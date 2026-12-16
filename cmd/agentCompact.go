@@ -185,6 +185,7 @@ func compactCommands() []*cobra.Command {
 		agentTaskRegisterCmd, agentTaskAssignCmd, agentTaskSignoffCmd, agentTaskReturnCmd, agentTaskAuthorizeCmd,
 		agentTaskHoldCmd, agentTaskLiftholdCmd, agentTaskEscalateCmd, agentTaskConfirmAnswerCmd, agentTaskRequireReviewCmd,
 		agentTaskOrderCmd, agentTaskWorkLevelCmd, agentTaskSplitCmd, agentTaskCompleteCmd, agentTaskCancelCmd, agentTaskReopenCmd,
+		agentTaskAllowSameAgentCmd,
 		agentTaskBindrefCmd, agentTaskLinkprCmd, agentTaskSetGroupCmd, agentTaskTagCmd, agentDocPublishCmd,
 		agentTaskSupersedeCmd, agentTaskUnlinkCmd, agentTaskWithdrawCmd, agentTaskCommissionCmd,
 	}

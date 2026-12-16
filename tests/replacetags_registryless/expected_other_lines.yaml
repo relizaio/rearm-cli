@@ -1,0 +1,11 @@
+web:
+  image:
+    # the main container
+    repository: taleodor/mafia-express
+    pullPolicy: Always
+    pullSecrets:
+    - name: regcred
+    sidecar: docker.io/taleodor/mafia-vue:21.08.10@sha256:daa1335d480d9786f9dc1383727ea67b8c141f07ac464cc65afd11db7cff7153
+    tag: "21.08.3@sha256:7205756e730e3c614f30509bdb33770f5816897abb49aa8308364fec1864882d"
+    debug: false
+  replicas: 2

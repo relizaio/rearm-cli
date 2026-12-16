@@ -18,8 +18,12 @@ func TestDeclarations(t *testing.T) {
 	all := append([]Check(nil), structureChecks...)
 	for _, p := range profiles {
 		for _, c := range p.Checks {
-			if !strings.HasPrefix(c.ID, string(p.Key)+".") {
-				t.Errorf("%s is not prefixed with its profile %s", c.ID, p.Key)
+			prefix := string(p.Key)
+			if p.Key == ProfileFDA {
+				prefix = fdaCheckPrefix
+			}
+			if !strings.HasPrefix(c.ID, prefix+".") {
+				t.Errorf("%s is not prefixed with %s, the prefix of profile %s", c.ID, prefix, p.Key)
 			}
 			all = append(all, c)
 		}

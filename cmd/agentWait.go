@@ -182,6 +182,17 @@ func runWait(o waitOpts, c waitClient, clk waitClock, out io.Writer) int {
 	if o.watch {
 		watch = newWorkerWatch(o, clk)
 	}
+	// A worker is told which queued tasks the same-agent rule keeps from it (task TPF-392); a coordinator never.
+	var notice *barredNotice
+	reader, reads := c.(barredReader)
+	if coord == nil && reads {
+		notice = newBarredNotice(o.session)
+	}
+	watchObject := func(offer interface{}) map[string]interface{} {
+		obj := watch.object(offer)
+		notice.addTo(obj)
+		return obj
+	}
 	failures := 0
 	for {
 		var done bool
@@ -192,6 +203,10 @@ func runWait(o waitOpts, c waitClient, clk waitClock, out io.Writer) int {
 		} else {
 			result, err = c.next(o.session, o.board, o.roles)
 			done = err == nil && result != nil
+			if err == nil && result == nil && notice != nil && notice.due(clk.now()) {
+				// Only after a poll that brought no offer; it never ends the wait and never fails the poll.
+				notice.read(reader, o.board, o.roles, clk.now())
+			}
 			if watch != nil && err == nil {
 				// A watch reads the board after an offer too (task RD4-16), so the state keeps the changes and
 				// questions this exit prints, and it prints the watch object with the offer inside it. An offer
@@ -202,13 +217,13 @@ func runWait(o waitOpts, c waitClient, clk waitClock, out io.Writer) int {
 					if werr != nil {
 						fmt.Fprintf(os.Stderr, "rearm agent wait: --watch could not read the board with the offer: %v\n", werr)
 					}
-					result = watch.object(result)
+					result = watchObject(result)
 				case werr != nil:
 					err = werr
 				default:
 					done = woke
 					if woke {
-						result = watch.object(nil)
+						result = watchObject(nil)
 					}
 				}
 			}
@@ -238,10 +253,14 @@ func runWait(o waitOpts, c waitClient, clk waitClock, out io.Writer) int {
 					timeout[k] = v
 				}
 			}
+			if watch == nil {
+				// The tasks the same-agent rule keeps from the session, when the latest answer named any.
+				notice.addTo(timeout)
+			}
 			if watch != nil {
 				// The timeout keeps the state and prints the watch object too (task RD4-16).
 				watch.persist()
-				timeout = watch.object(nil)
+				timeout = watchObject(nil)
 				timeout["timeout"] = true
 			}
 			emitTo(out, timeout)
@@ -693,6 +712,17 @@ the wait (an offer, a change, a question, an event or the timeout), the output i
 what it reported is kept in --state first, so the next run does not report it again. The timeout
 prints the object with "timeout": true. A watch makes two more reads a poll (the snapshot and the
 events), an offer's poll included.
+
+A worker's poll that brings no offer also asks, at the first such poll and then at most every 5
+minutes, which queued tasks its roles would be offered but for the same-agent rule: the agent of a
+task's last sign-off does not take a role that requires a distinct agent (task TPF-390). A task it
+has not been told of prints one line on stderr, "rearm: " and the server's sentence, once: what it
+was told is kept in the session's local state, and told again only when the task's last sign-off
+changes. This never ends the wait; the seat has nothing to do but go on waiting, and the
+coordinator is alerted. The timeout object then carries "barred": the latest answer's entries, each
+as served plus "new" (whether this run told it); with nothing barred it is {"timeout": true} as
+before. With --watch the object carries "barred" whenever the latest answer was not empty. A
+coordinator never asks. A server without the query, or a failure of it, fails no poll.
 
 ` + promptByVersionHelp + `
 --prompt-version and --full-prompt are for a worker; --coordinator reads no prompt

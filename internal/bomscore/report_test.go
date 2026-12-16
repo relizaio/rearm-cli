@@ -242,7 +242,7 @@ func TestReportText(t *testing.T) {
 
 	spdx := scoreOK(t, readFixture(t, "full.spdx.json"), ProfileFDA).Text()
 	for _, line := range []string{
-		"fda  FDA Premarket SBOM (2026)  NOT_READY  score 90",
+		"fda-premarket  FDA Premarket SBOM (2026)  NOT_READY  score 90",
 		"  FAIL  Software level of support  0/4  (V.A.4(b))",
 		"        remedy: assess support for the component in ReARM and export with support metadata",
 		"        note: not representable in SPDX 2.3",

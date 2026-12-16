@@ -1,0 +1,11 @@
+web:
+  image:
+    # the main container
+    repository: taleodor/mafia-express
+    pullPolicy: $RELIZA{PROPERTY.pullpolicy:Always}
+    pullSecrets:
+    - name: regcred
+    sidecar: taleodor/mafia-vue:latest
+    tag: "1.0"
+    debug: false
+  replicas: 2

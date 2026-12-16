@@ -8,9 +8,9 @@
     "format": "CycloneDX",
     "specVersion": "1.6",
     "serialization": "json",
-    "components": 6,
+    "components": 4,
     "componentsSkipped": 0,
-    "sha256": "0ea3dc06de23b68d048ff0e2f73c63534603d33045be430f3f889abcb111f416",
+    "sha256": "d2524d6cb111f820b89e1ae5a6383d47134cff53228aa2f65da33bee3d2ba28c",
     "signature": {
       "present": true,
       "wellFormed": true,
@@ -25,7 +25,7 @@
   },
   "profiles": [
     {
-      "key": "fda",
+      "key": "fda-premarket",
       "title": "FDA Premarket SBOM (2026)",
       "source": {
         "title": "FDA, \"Cybersecurity in Medical Devices: Quality Management System Considerations and Content of Premarket Submissions\", section V.A.4(b)",
@@ -33,7 +33,7 @@
         "date": "2026-02-03",
         "url": "https://www.fda.gov/media/119933/download"
       },
-      "ruleSetVersion": "2",
+      "ruleSetVersion": "3",
       "verdict": "READY",
       "score": 100,
       "summary": {
@@ -77,8 +77,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 4,
+          "total": 4,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Supplier Name",
@@ -91,8 +91,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 4,
+          "total": 4,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Name",
@@ -105,8 +105,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 4,
+          "total": 4,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Version String",
@@ -119,8 +119,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 4,
+          "total": 4,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash",
@@ -133,8 +133,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 4,
+          "total": 4,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Unique Identifier",
@@ -167,12 +167,7 @@
           "failingTruncated": false,
           "ref": "V.A.4(b)",
           "remedy": "assess support for the component in ReARM and export with support metadata",
-          "note": "",
-          "componentsSkipped": 2,
-          "skippedTypes": [
-            "cryptographic-asset",
-            "file"
-          ]
+          "note": ""
         },
         {
           "id": "fda.component.end-of-support",
@@ -186,12 +181,7 @@
           "failingTruncated": false,
           "ref": "V.A.4(b)",
           "remedy": "assess support for the component in ReARM and export with support metadata",
-          "note": "",
-          "componentsSkipped": 2,
-          "skippedTypes": [
-            "cryptographic-asset",
-            "file"
-          ]
+          "note": ""
         },
         {
           "id": "fda.document.vulnerabilities",
@@ -218,8 +208,8 @@
         "level": "INFO",
         "scope": "COMPONENT",
         "status": "PASS",
-        "passed": 6,
-        "total": 6,
+        "passed": 4,
+        "total": 4,
         "failing": [],
         "failingTruncated": false,
         "ref": "purl specification",
@@ -246,8 +236,8 @@
         "level": "INFO",
         "scope": "COMPONENT",
         "status": "PASS",
-        "passed": 6,
-        "total": 6,
+        "passed": 4,
+        "total": 4,
         "failing": [],
         "failingTruncated": false,
         "ref": "CycloneDX dependencies",

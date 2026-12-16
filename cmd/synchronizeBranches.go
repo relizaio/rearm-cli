@@ -98,7 +98,7 @@ var synchronizeBranchesCmd = &cobra.Command{
 }
 
 func init() {
-	synchronizeBranchesCmd.PersistentFlags().StringVar(&component, "component", "", "UUID of component for which we are performing synchronization. Either this UUID, vcsuri, or API key belonging to specific component must be provided.")
+	synchronizeBranchesCmd.PersistentFlags().StringVar(&component, "component", "", "UUID or name of component for which we are performing synchronization. Either this, vcsuri, or API key belonging to specific component must be provided.")
 	synchronizeBranchesCmd.PersistentFlags().StringVar(&vcsUri, "vcsuri", "", "URI of VCS repository for VCS-based component resolution (optional)")
 	synchronizeBranchesCmd.PersistentFlags().StringVar(&repoPath, "repo-path", "", "Repository path for monorepo components (optional)")
 	synchronizeBranchesCmd.PersistentFlags().StringVar(&rawBranchesBase64, "livebranches", "", "Live branches of components in base64, use `git branch --format=\"%(refname)\" | base64 -w 0` or `git branch -r --format=\"%(refname)\" | base64 -w 0` to obtain. Mutually exclusive with --livebranchesfile.")

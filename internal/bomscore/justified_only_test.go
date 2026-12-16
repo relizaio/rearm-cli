@@ -165,7 +165,7 @@ func TestJustifiedOnlyList(t *testing.T) {
 		// The profile block, up to the structure block (informational, not part of this change).
 		got := lines(strings.SplitN(scoreOK(t, sixHashless(6), ProfileFDA).Text(), "\n\n", 2)[0])
 		want := []string{
-			"fda  FDA Premarket SBOM (2026)  READY  score 90",
+			"fda-premarket  FDA Premarket SBOM (2026)  READY  score 90",
 			"  rests on justifications only: " + componentHashID + " (0 of 6 present, 6 justified)",
 			"  PASS (6 justified)  Component Hash  0/6  (V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash)",
 			"  10 required: 10 pass, 0 fail, 0 error; 1 not assessed",
@@ -188,22 +188,22 @@ func TestJustifiedOnlyList(t *testing.T) {
 	})
 }
 
-// Test 4: rule set 2.
+// Test 4: rule set 2 brought these sentences; rule set 3 only renamed the profile.
 func TestJustifiedOnlyRuleSet(t *testing.T) {
-	if FDARuleSetVersion != "2" {
-		t.Errorf("FDARuleSetVersion %s, want 2", FDARuleSetVersion)
+	if FDARuleSetVersion != "3" {
+		t.Errorf("FDARuleSetVersion %s, want 3", FDARuleSetVersion)
 	}
 	if got, want := fdaRuleSetPins[0], (struct{ version, sha256 string }{"1", "2284da03c650f772c431be567aa657796b1d47b86eeedecda1be1118efc3cc89"}); got != want {
 		t.Errorf("the rule set 1 pin is %v, want %v (a pin line is never edited)", got, want)
 	}
-	// The "2" pin matching the generated list, and the published file equal to it, are
+	// The last pin matching the generated list, and the published file equal to it, are
 	// TestFDARuleSetPinned and TestFDARuleListDocument.
 	doc, err := os.ReadFile(filepath.FromSlash(fdaRuleListPath))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"# `fda` checker rules, rule set 2\n",
+		"# `fda-premarket` checker rules, rule set 3\n",
 		"- " + fdaScoreSentence + "\n",
 		"- " + fdaJustifiedOnlySentence + "\n",
 		"`" + publishedHashNotCaptured + "`",

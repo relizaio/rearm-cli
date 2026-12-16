@@ -1,0 +1,15 @@
+one:
+  image:
+    repository: example/numeric
+    tag: "1.10"
+    digest: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+two:
+  image:
+    repository: example/numeric
+    sha: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    tag: "1.10"
+three:
+  image:
+    repository: example/notag
+    tag: v7
+    digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" # old pin

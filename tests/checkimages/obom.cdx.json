@@ -1,0 +1,98 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "application",
+      "name": "Shop",
+      "version": "3.1.0"
+    },
+    {
+      "type": "file",
+      "name": "registry.example.com/charts/shop",
+      "version": "3.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9999999999999999999999999999999999999999999999999999999999999999"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "registry.example.com/team/api",
+      "version": "1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "taleodor/mafia-express",
+      "version": "21.08.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "docker.io/library/redis",
+      "version": "6.2.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "registry.example.com:5000/tools/migrate",
+      "version": "2.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "registry.example.com/team/api",
+      "version": "1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "registry.example.com/team/nodigest",
+      "version": "0.1"
+    },
+    {
+      "type": "container",
+      "name": "Registry.Example.com/Team/Upper",
+      "version": "1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+      - name: api
+        image: registry.example.com/team/api:1.4.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: image-rules
+spec:
+  rules:
+  - name: no-latest
+    validate:
+      pattern:
+        spec:
+          containers:
+          - image: "!*:latest"
+  - name: registries
+    validate:
+      pattern:
+        spec:
+          =(initContainers):
+          - image: "registry.example.com/*"
+          containers:
+          - image: "eu.example.com/* | us.example.com/*"
+  - name: pull-policy
+    mutate:
+      patchStrategicMerge:
+        spec:
+          containers:
+          - (image): "*:latest"
+            imagePullPolicy: Always
