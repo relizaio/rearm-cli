@@ -1,0 +1,7 @@
+cache:
+  image:
+    registry: docker.io
+    repository: library/redis
+    tag: latest
+    digest: ""
+    "repository": example/unknown

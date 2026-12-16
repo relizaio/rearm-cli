@@ -25,15 +25,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
+	"github.com/google/uuid"
 	tea "github.com/oolong-project/tea-client-go"
 	"github.com/oolong-project/tea-client-go/teaapi"
 )
 
 // The download verb of the TEA machine mode (task TPF-178, design D3): the artifacts of one
 // collection version into a directory the CLI creates, each verified against its checksums
-// by the library while streaming, with a manifest. File names are the row numbers, never a
-// server string; a final name exists only for a verified file.
+// by the library while streaming, with a manifest. File names are built by the CLI, never a
+// server string: the row numbers by default, or with --file-names named the parsed artifact
+// uuid, its integer version and an extension from a closed table (task TPF-353); a final
+// name exists only for a verified file.
 
 // teaParentDir is the parent directory of a --dir value.
 func teaParentDir(dir string) string {
@@ -43,6 +47,93 @@ func teaParentDir(dir string) string {
 // teaFileName is the final name of row n; the part file adds ".part".
 func teaFileName(n int) string {
 	return fmt.Sprintf("%06d.bin", n)
+}
+
+// teaFileNames is the value of --file-names: how the downloaded files are named.
+type teaFileNames string
+
+const (
+	teaFileNamesNumbered teaFileNames = "numbered"
+	teaFileNamesNamed    teaFileNames = "named"
+)
+
+// The extensions of --file-names named. Each starts with a dot and holds only lower-case
+// ASCII letters and dots, so a built name can be read back unambiguously (teaRowNames).
+const (
+	teaExtCycloneDXJSON = ".cdx.json"
+	teaExtCycloneDXXML  = ".cdx.xml"
+	teaExtSPDXJSON      = ".spdx.json"
+	teaExtSPDX          = ".spdx"
+	teaExtJSON          = ".json"
+	teaExtXML           = ".xml"
+	teaExtPDF           = ".pdf"
+	teaExtText          = ".txt"
+	teaExtBinary        = ".bin"
+)
+
+// teaNamedStem is "<uuid>-r<version>": the parsed uuid in canonical form and the integer.
+func teaNamedStem(id uuid.UUID, version int) string {
+	return id.String() + "-r" + strconv.Itoa(version)
+}
+
+// teaFileExtension is the extension for a declared media type: one of nine constants. It is
+// chosen by the key the selection compares (teaMediaTypeKey); no byte of the media type is
+// in the result.
+func teaFileExtension(mediaType string) string {
+	key := teaMediaTypeKey(mediaType)
+	switch key {
+	case "application/vnd.cyclonedx+json":
+		return teaExtCycloneDXJSON
+	case "application/vnd.cyclonedx+xml":
+		return teaExtCycloneDXXML
+	case "application/spdx+json":
+		return teaExtSPDXJSON
+	case "text/spdx":
+		return teaExtSPDX
+	case "application/json":
+		return teaExtJSON
+	case "application/xml", "text/xml":
+		return teaExtXML
+	case "application/pdf":
+		return teaExtPDF
+	case "text/plain":
+		return teaExtText
+	}
+	switch {
+	case strings.HasSuffix(key, "+json"):
+		return teaExtJSON
+	case strings.HasSuffix(key, "+xml"):
+		return teaExtXML
+	}
+	return teaExtBinary
+}
+
+// teaRowNames sets the file name of every row: the row number and ".bin", or with
+// teaFileNamesNamed "<uuid>-r<version><extension>", where every row whose name another row
+// shares carries its row number, "<uuid>-r<version>-<number><extension>". It runs over the
+// whole list before the selection, so a row's name does not depend on what is selected.
+func teaRowNames(mode teaFileNames, rows []teaDownloadRow) {
+	if mode != teaFileNamesNamed {
+		for i := range rows {
+			rows[i].name = teaFileName(rows[i].file.Number)
+		}
+		return
+	}
+	stems := make([]string, len(rows))
+	exts := make([]string, len(rows))
+	shared := map[string]int{}
+	for i := range rows {
+		stems[i] = teaNamedStem(rows[i].artifact.Uuid, rows[i].artifact.Version)
+		exts[i] = teaFileExtension(rows[i].format.MediaType)
+		shared[stems[i]+exts[i]]++
+	}
+	for i := range rows {
+		if shared[stems[i]+exts[i]] > 1 {
+			rows[i].name = stems[i] + "-" + strconv.Itoa(rows[i].file.Number) + exts[i]
+		} else {
+			rows[i].name = stems[i] + exts[i]
+		}
+	}
 }
 
 // teaCountingWriter counts the bytes the library hands over, kept or not, so that
@@ -64,6 +155,7 @@ type teaDownloadRow struct {
 	artifact teaapi.Artifact
 	format   teaapi.ArtifactFormat
 	selected bool
+	name     string // the final file name (teaRowNames)
 }
 
 func (r *teaDownloadRow) notAttempted(reason teaReason) {
@@ -147,6 +239,7 @@ func (m *teaMachineRun) download() teaExit {
 	if sc.err != nil {
 		return m.fail(sc.err)
 	}
+	teaRowNames(m.in.fileNames, rows)
 	if selected > m.in.maxFiles {
 		return m.fail(&teaLimitError{reason: teaReasonFileCount,
 			msg: fmt.Sprintf("%d files are selected, more than --max-files (%d)", selected, m.in.maxFiles)})
@@ -199,7 +292,7 @@ func (m *teaMachineRun) download() teaExit {
 		res, n, err := m.fetchFile(api, r, bound)
 		received += n
 		if err == nil {
-			name, size := teaFileName(r.file.Number), res.Bytes
+			name, size := r.name, res.Bytes
 			r.file.Status, r.file.FileName, r.file.SizeBytes = teaFileVerified, &name, &size
 			r.file.ResponseMediaType = teaResponseMediaType(res.MediaType)
 			for _, a := range res.Verified {
@@ -255,11 +348,11 @@ func (m *teaMachineRun) failRow(r *teaDownloadRow, err error, reason teaReason) 
 	}
 }
 
-// fetchFile downloads one row into <number>.bin.part (exclusive create, mode 0600) and,
-// verified, renames it to <number>.bin; on any failure the part file is removed. It
-// returns the bytes the library handed over, kept or not.
+// fetchFile downloads one row into <file name>.part (exclusive create, mode 0600) and,
+// verified, renames it to <file name> (teaRowNames); on any failure the part file is
+// removed. It returns the bytes the library handed over, kept or not.
 func (m *teaMachineRun) fetchFile(api *tea.API, r *teaDownloadRow, bound int64) (tea.DownloadResult, int64, error) {
-	final := filepath.Join(m.in.dir, teaFileName(r.file.Number))
+	final := filepath.Join(m.in.dir, r.name)
 	part := final + ".part"
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -287,13 +380,19 @@ func (m *teaMachineRun) fetchFile(api *tea.API, r *teaDownloadRow, bound int64) 
 }
 
 // sizeManifest refuses a run whose manifest could not fit --max-output-bytes, before
-// anything is fetched: every selected row with the longest status fields it can get.
+// anything is fetched: every selected row with the longest status fields it can get. With
+// --file-names named a row's file name is its own built name.
 func (m *teaMachineRun) sizeManifest(doc teaManifestDoc, rows []teaDownloadRow) error {
 	worst := doc
 	worst.Files = make([]teaManifestFile, 0, len(rows))
 	for _, r := range rows {
 		if r.selected {
-			worst.Files = append(worst.Files, teaWorstRow(r.file))
+			w := teaWorstRow(r.file)
+			if m.in.fileNames == teaFileNamesNamed {
+				name := r.name
+				w.FileName = &name
+			}
+			worst.Files = append(worst.Files, w)
 		} else {
 			worst.Files = append(worst.Files, r.file)
 		}

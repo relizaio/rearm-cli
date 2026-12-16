@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod
+spec:
+  containers:
+  - name: c
+    image: unlisted/pod:1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deployment
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/deployment:1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: statefulset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/statefulset:1
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: daemonset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/daemonset:1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: replicaset
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/replicaset:1
+---
+apiVersion: v1
+kind: ReplicationController
+metadata:
+  name: replicationcontroller
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/replicationcontroller:1
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: job
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/job:1
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cronjob
+spec:
+  schedule: "0 1 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: c
+            image: unlisted/cronjob:1
+---
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: podtemplate
+template:
+  spec:
+    containers:
+    - name: c
+      image: unlisted/podtemplate:1
+---
+apiVersion: v1
+kind: List
+metadata:
+  name: list
+items:
+- apiVersion: v1
+  kind: Pod
+  metadata:
+    name: list-item-0
+  spec:
+    containers:
+    - name: c
+      image: unlisted/pod:1
+- apiVersion: v1
+  kind: Pod
+  metadata:
+    name: list-item-1
+  spec:
+    containers:
+    - name: c
+      image: unlisted/pod:1
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: widget
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: unlisted/widget:1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod-with-volume
+spec:
+  containers:
+  - name: cache
+    image: redis@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  volumes:
+  - name: data
+    image:
+      reference: unlisted/volume:1

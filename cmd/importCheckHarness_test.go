@@ -40,6 +40,7 @@ var importTestCommands = map[string]*cobra.Command{
 	"addreleases":     addReleasesCmd,
 	"addodeliverable": addODeliverableCmd,
 	"getversion":      getVersionCmd,
+	"delsecrets":      deliverableGetSecrets,
 }
 
 // TestImportCheckChild is the child process of the import check tests; it does nothing otherwise.

@@ -1,0 +1,6 @@
+svc:
+    image:
+        registry: docker.io
+        repository: example/unknown
+        tag: latest
+        digest: ""

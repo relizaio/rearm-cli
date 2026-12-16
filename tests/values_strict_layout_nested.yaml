@@ -1,0 +1,6 @@
+web:
+    image:
+        sidecar:
+            image:
+                repository: taleodor/mafia-express
+        repository: example/unknown

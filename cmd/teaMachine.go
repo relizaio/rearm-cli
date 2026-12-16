@@ -134,6 +134,7 @@ type teaMachineInputs struct {
 	artifactTypes        []string
 	excludeArtifactTypes []string
 	mediaTypes           []string
+	fileNames            teaFileNames
 
 	pageToken    string
 	pageTokenSet bool
@@ -171,7 +172,8 @@ func teaMachineInputsDefault(verb teaMachineVerb) teaMachineInputs {
 		maxDocumentBytes: teaDefMaxDocumentBytes, maxRedirects: teaDefMaxRedirects,
 		maxStringBytes: teaDefMaxStringBytes, maxOutputBytes: teaDefMaxOutputBytes,
 		maxArtifactBytes: teaDefMaxArtifactBytes, maxTotalBytes: teaDefMaxTotalBytes, maxFiles: teaDefMaxFiles,
-		set: map[string]bool{},
+		fileNames: teaFileNamesNumbered,
+		set:       map[string]bool{},
 	}
 }
 
@@ -294,6 +296,7 @@ func addTeaMachineFlags(c *cobra.Command, verb teaMachineVerb) {
 		f.StringArray("artifact-type", nil, "Download only artifacts of this TEA type (repeatable)")
 		f.StringArray("exclude-artifact-type", nil, "Download every artifact but those of this TEA type (repeatable)")
 		f.StringArray("media-type", nil, "Download only formats of this media type (repeatable)")
+		f.String("file-names", string(d.fileNames), "Names of the downloaded files: numbered (000001.bin, the row number) or named (<artifact uuid>-r<artifact version> and an extension from the declared media type)")
 		f.Int64("max-artifact-bytes", d.maxArtifactBytes, "Bound on one file, in bytes (1 to 16 GiB)")
 		f.Int64("max-total-bytes", d.maxTotalBytes, "Bound on the bytes received in one run, in bytes (1 to 64 GiB)")
 		f.Int("max-files", d.maxFiles, "Bound on the number of files selected (1 to 100000)")
@@ -346,6 +349,9 @@ func teaMachineInputsFromFlags(cmd *cobra.Command, verb teaMachineVerb, args []s
 	in.artifactTypes, _ = f.GetStringArray("artifact-type")
 	in.excludeArtifactTypes, _ = f.GetStringArray("exclude-artifact-type")
 	in.mediaTypes, _ = f.GetStringArray("media-type")
+	if v, err := f.GetString("file-names"); err == nil {
+		in.fileNames = teaFileNames(v)
+	}
 	if v, err := f.GetInt64("max-artifact-bytes"); err == nil {
 		in.maxArtifactBytes = v
 	}
@@ -490,6 +496,9 @@ func validateTeaMachine(in teaMachineInputs) (teaMachineTarget, error) {
 		if teaMediaTypeKey(m) == "" {
 			return t, teaUsage("--media-type must be a type/subtype")
 		}
+	}
+	if in.set["file-names"] && in.fileNames != teaFileNamesNumbered && in.fileNames != teaFileNamesNamed {
+		return t, teaUsage("--file-names must be %s or %s", teaFileNamesNumbered, teaFileNamesNamed)
 	}
 	return t, checkTeaDir(in.dir)
 }
