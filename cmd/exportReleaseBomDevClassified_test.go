@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -70,5 +73,24 @@ func TestIncludeDevClassifiedFalseIsTheDefault(t *testing.T) {
 	}
 	if _, has := calls[0].Variables["includeDevClassifiedComponents"]; has {
 		t.Fatalf("false sends nothing, got %v", calls[0].Variables)
+	}
+}
+
+// FDAW-284 round 2: the flag help and the README row are the design 3.8 texts, byte for byte.
+func TestIncludeDevClassifiedTextsAreDesign38(t *testing.T) {
+	const help = "Include components the organization classified Dev (left out by default)"
+	const row = "- **--includedevclassified** - include components the organization classified Dev; they are left out by default (default `false`)."
+	for name, newCmd := range map[string]func() *cobra.Command{"export": newExportReleaseBomCmd, "score": newScoreReleaseBomCmd} {
+		f := newCmd().Flags().Lookup("includedevclassified")
+		if f == nil || f.Usage != help {
+			t.Fatalf("%s flag help: want %q, got %+v", name, help, f)
+		}
+	}
+	readme, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(strings.Split(string(readme), "\n"), row) {
+		t.Fatalf("README.md has no line equal to %q", row)
 	}
 }
