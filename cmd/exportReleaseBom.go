@@ -71,6 +71,7 @@ type releaseBomSelection struct {
 	belongsTo             string
 	excludeCoverageTypes  []string
 	excludeFileComponents bool
+	includeDevClassified  bool
 }
 
 // releaseBomExportOptions are the inputs of one exportreleasebom run.
@@ -99,6 +100,7 @@ func addReleaseBomSelectionFlags(cmd *cobra.Command, s *releaseBomSelection) {
 	cmd.Flags().StringSliceVar(&s.excludeCoverageTypes, "excludecoveragetypes", append([]string(nil), releaseBomCoverageTypes...),
 		"SBOM coverage types to leave out, comma-separated or repeated: "+strings.Join(releaseBomCoverageTypes, ", ")+"; "+releaseBomCoverageNone+" leaves nothing out")
 	cmd.Flags().BoolVar(&s.excludeFileComponents, "excludefilecomponents", false, "Leave components of type file out of the merged BOM")
+	cmd.Flags().BoolVar(&s.includeDevClassified, "includedevclassified", false, "Include components the organization classified Dev (left out by default)")
 }
 
 func newExportReleaseBomCmd() *cobra.Command {
@@ -114,6 +116,7 @@ all SBOMs, development, test and build-time SBOMs excluded, support and internal
 Name the release by --releaseid, or by --component and --version. The document goes to stdout byte
 for byte (nothing else does), or to --outfile. CSV is text; EXCEL needs --outfile.
 Every export stores the merged BOM in ReARM's cache, as the UI export does.
+Components the organization classified Dev are left out unless --includedevclassified.
 
 Examples:
   rearm exportreleasebom -i $APIKEY_ID -k $APIKEY -u $REARM_URI --releaseid <release uuid> > product.cdx.json
@@ -186,6 +189,9 @@ func (s *releaseBomSelection) variables() (map[string]interface{}, error) {
 		"tldOnly":               s.tldOnly,
 		"ignoreDev":             s.ignoreDev,
 		"excludeFileComponents": s.excludeFileComponents,
+	}
+	if s.includeDevClassified {
+		vars["includeDevClassifiedComponents"] = true
 	}
 	if byRelease {
 		vars["release"] = strings.TrimSpace(s.releaseId)
@@ -298,7 +304,11 @@ func runExportReleaseBom(o *releaseBomExportOptions, stdout, stderr io.Writer) i
 	releaseBomDebug(stderr, "Using ReARM at %s", rearmUri)
 	releaseBomDebug(stderr, "releaseSbomExportProgrammatic variables: %v", vars)
 
-	doc, ok := releaseBomField(rearm.ReleaseSbomExportProgrammatic_Operation, "releaseSbomExportProgrammatic", "export", vars, stderr)
+	operation := rearm.ReleaseSbomExportProgrammatic_Operation
+	if o.includeDevClassified {
+		operation = rearm.ReleaseSbomExportProgrammaticWithDev_Operation
+	}
+	doc, ok := releaseBomField(operation, "releaseSbomExportProgrammatic", "export", vars, stderr)
 	if !ok {
 		return 1
 	}
@@ -363,7 +373,11 @@ func runScoreReleaseBom(o *releaseBomScoreOptions, stdout, stderr io.Writer) int
 	releaseBomDebug(stderr, "Using ReARM at %s", rearmUri)
 	releaseBomDebug(stderr, "releaseSbomScoreProgrammatic variables: %v", vars)
 
-	report, ok := releaseBomField(rearm.ReleaseSbomScoreProgrammatic_Operation, "releaseSbomScoreProgrammatic", "score", vars, stderr)
+	operation := rearm.ReleaseSbomScoreProgrammatic_Operation
+	if o.includeDevClassified {
+		operation = rearm.ReleaseSbomScoreProgrammaticWithDev_Operation
+	}
+	report, ok := releaseBomField(operation, "releaseSbomScoreProgrammatic", "score", vars, stderr)
 	if !ok {
 		return 1
 	}
