@@ -43,7 +43,7 @@ const (
 // notRepresentableLevel is the level a REQUIRED check takes when the input format has no place
 // for its field (SPDX 2.x: signature, generation context, SBOM version, level of support, and the
 // end-of-support date before 2.3). Operator point O4: REQUIRED, so every SPDX 2.x file is NOT_READY
-// under cisa-2026 and fda. Set it to LevelInfo to leave those checks out of verdict and score for
+// under cisa-2026 and fda-premarket. Set it to LevelInfo to leave those checks out of verdict and score for
 // such input; nothing else changes.
 const notRepresentableLevel = LevelRequired
 
@@ -204,7 +204,11 @@ type ProfileKey string
 const (
 	ProfileCISA2026 ProfileKey = "cisa-2026"
 	ProfileNTIA2021 ProfileKey = "ntia-2021"
-	ProfileFDA      ProfileKey = "fda"
+	ProfileFDA      ProfileKey = "fda-premarket"
+
+	// ProfileFDAOld is the older name of ProfileFDA. It stays accepted, with no end date, and is not
+	// listed by ProfileKeys.
+	ProfileFDAOld ProfileKey = "fda"
 )
 
 // profiles is the registry, in the order the keys are listed to a user.
@@ -219,9 +223,20 @@ func ProfileKeys() []string {
 	return keys
 }
 
+// canonicalKey gives the current name of a profile asked for under an older one.
+func canonicalKey(key ProfileKey) ProfileKey {
+	if key == ProfileFDAOld {
+		return ProfileFDA
+	}
+	return key
+}
+
+// profileByKey finds a profile under its current or an older name. The copy it returns carries the
+// name asked for, so a caller that asks for "fda" reads "fda" in the report.
 func profileByKey(key ProfileKey) (Profile, bool) {
 	for _, p := range profiles {
-		if p.Key == key {
+		if p.Key == canonicalKey(key) {
+			p.Key = key
 			return p, true
 		}
 	}

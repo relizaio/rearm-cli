@@ -379,8 +379,8 @@ func TestSupportSkipGoldens(t *testing.T) {
 			t.Errorf("%s: reportVersion %d, want 1", f, g.ReportVersion)
 		}
 		base := filepath.Base(f)
-		isSelfFDA := base == "fda.self.cdx.json"
-		isSkipFDA := base == "fda.types.cdx.json" || isSelfFDA
+		isSelfFDA := base == "fda-premarket.self.cdx.json"
+		isSkipFDA := base == "fda-premarket.types.cdx.json" || isSelfFDA
 		baselineTotal := float64(6)
 		if isSelfFDA {
 			baselineTotal = 7

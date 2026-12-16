@@ -115,7 +115,7 @@ func TestBomScoreText(t *testing.T) {
 func TestBomScoreUsageErrors(t *testing.T) {
 	data := bomScoreFixture(t, "full.cdx.json")
 	run := runBomScore(cmd.BomScoreOptions{Profiles: []string{"cisa-2026", "bsi"}}, data)
-	if run.code != 2 || run.stdout != "" || !strings.Contains(run.stderr, "cisa-2026, ntia-2021, fda") {
+	if run.code != 2 || run.stdout != "" || !strings.Contains(run.stderr, "cisa-2026, ntia-2021, fda-premarket\n") {
 		t.Errorf("unknown profile: exit %d stdout %q stderr %q, want 2 listing the valid keys", run.code, run.stdout, run.stderr)
 	}
 	run = runBomScore(cmd.BomScoreOptions{Format: "xml"}, data)
@@ -212,8 +212,10 @@ func TestBomScoreBinary(t *testing.T) {
 		}
 		return code, stdout.String(), stderr.String()
 	}
-	if code, out, _ := run(bomScoreFixture(t, "full.cdx.json"), "--profile", "fda", "--format", "json"); code != 0 || !strings.Contains(out, `"key": "fda"`) {
-		t.Errorf("exit %d, stdout %.200q; want 0 and the fda report", code, out)
+	for _, name := range []string{"fda-premarket", "fda"} {
+		if code, out, _ := run(bomScoreFixture(t, "full.cdx.json"), "--profile", name, "--format", "json"); code != 0 || !strings.Contains(out, `"key": "`+name+`"`) {
+			t.Errorf("--profile %s: exit %d, stdout %.200q; want 0 and a report with that key", name, code, out)
+		}
 	}
 	if code, out, errOut := run(nil); code != 1 || out != "" || errOut != "unsupported SBOM: empty input\n" {
 		t.Errorf("empty stdin: exit %d stdout %q stderr %q", code, out, errOut)
@@ -230,7 +232,7 @@ func TestBomScoreBinary(t *testing.T) {
 	if b, err := os.ReadFile(out); err != nil || json.Unmarshal(b, &report) != nil {
 		t.Fatalf("outfile not a report: %v", err)
 	}
-	if len(report.Profiles) != 2 || report.Profiles[0].Key != bomscore.ProfileFDA || report.Profiles[1].Key != bomscore.ProfileCISA2026 || report.Input.Serialization != bomscore.SerializationXML {
+	if len(report.Profiles) != 2 || report.Profiles[0].Key != bomscore.ProfileFDAOld || report.Profiles[1].Key != bomscore.ProfileCISA2026 || report.Input.Serialization != bomscore.SerializationXML {
 		t.Errorf("profiles %+v from %s, want fda then cisa-2026 once each, from xml", report.Profiles, report.Input.Serialization)
 	}
 	// cobra refuses a positional argument (the CLI's general behaviour: exit 1), rather than

@@ -8,9 +8,9 @@
     "format": "CycloneDX",
     "specVersion": "1.6",
     "serialization": "json",
-    "components": 7,
+    "components": 6,
     "componentsSkipped": 0,
-    "sha256": "84913557c0a78d3b20e78b953c3f868e2b3b673245520d24838530a1825f0924",
+    "sha256": "0ea3dc06de23b68d048ff0e2f73c63534603d33045be430f3f889abcb111f416",
     "signature": {
       "present": true,
       "wellFormed": true,
@@ -25,7 +25,7 @@
   },
   "profiles": [
     {
-      "key": "fda",
+      "key": "fda-premarket",
       "title": "FDA Premarket SBOM (2026)",
       "source": {
         "title": "FDA, \"Cybersecurity in Medical Devices: Quality Management System Considerations and Content of Premarket Submissions\", section V.A.4(b)",
@@ -33,12 +33,12 @@
         "date": "2026-02-03",
         "url": "https://www.fda.gov/media/119933/download"
       },
-      "ruleSetVersion": "2",
-      "verdict": "NOT_READY",
-      "score": 94,
+      "ruleSetVersion": "3",
+      "verdict": "READY",
+      "score": 100,
       "summary": {
-        "pass": 6,
-        "fail": 4,
+        "pass": 10,
+        "fail": 0,
         "notAssessed": 1,
         "errors": 0
       },
@@ -76,12 +76,10 @@
           "title": "Supplier Name",
           "level": "REQUIRED",
           "scope": "COMPONENT",
-          "status": "FAIL",
+          "status": "PASS",
           "passed": 6,
-          "total": 7,
-          "failing": [
-            "self-lib"
-          ],
+          "total": 6,
+          "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Supplier Name",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
@@ -93,8 +91,8 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 7,
-          "total": 7,
+          "passed": 6,
+          "total": 6,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Name",
@@ -106,12 +104,10 @@
           "title": "Version String",
           "level": "REQUIRED",
           "scope": "COMPONENT",
-          "status": "FAIL",
+          "status": "PASS",
           "passed": 6,
-          "total": 7,
-          "failing": [
-            "self-lib"
-          ],
+          "total": 6,
+          "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Version String",
           "remedy": "",
@@ -122,12 +118,10 @@
           "title": "Component Hash",
           "level": "REQUIRED",
           "scope": "COMPONENT",
-          "status": "FAIL",
+          "status": "PASS",
           "passed": 6,
-          "total": 7,
-          "failing": [
-            "self-lib"
-          ],
+          "total": 6,
+          "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash",
           "remedy": "",
@@ -138,12 +132,10 @@
           "title": "Unique Identifier",
           "level": "REQUIRED",
           "scope": "COMPONENT",
-          "status": "FAIL",
+          "status": "PASS",
           "passed": 6,
-          "total": 7,
-          "failing": [
-            "self-lib"
-          ],
+          "total": 6,
+          "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Unique Identifier",
           "remedy": "",
@@ -180,8 +172,7 @@
           "skippedTypes": [
             "cryptographic-asset",
             "file"
-          ],
-          "selfComponentsSkipped": 1
+          ]
         },
         {
           "id": "fda.component.end-of-support",
@@ -200,8 +191,7 @@
           "skippedTypes": [
             "cryptographic-asset",
             "file"
-          ],
-          "selfComponentsSkipped": 1
+          ]
         },
         {
           "id": "fda.document.vulnerabilities",
@@ -228,8 +218,8 @@
         "level": "INFO",
         "scope": "COMPONENT",
         "status": "PASS",
-        "passed": 7,
-        "total": 7,
+        "passed": 6,
+        "total": 6,
         "failing": [],
         "failingTruncated": false,
         "ref": "purl specification",
@@ -255,12 +245,10 @@
         "title": "Every component is in the dependency graph",
         "level": "INFO",
         "scope": "COMPONENT",
-        "status": "FAIL",
+        "status": "PASS",
         "passed": 6,
-        "total": 7,
-        "failing": [
-          "self-lib"
-        ],
+        "total": 6,
+        "failing": [],
         "failingTruncated": false,
         "ref": "CycloneDX dependencies",
         "remedy": "",

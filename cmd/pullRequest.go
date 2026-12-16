@@ -62,7 +62,7 @@ through the same flag.
 Target VCS resolution depends on the API key type:
   - COMPONENT key: the component is implicit (the key identifies it);
     --component / --vcsuri are not needed.
-  - ORGANIZATION_RW or FREEFORM key: supply either --component (UUID) or
+  - ORGANIZATION_RW or FREEFORM key: supply either --component (UUID or name) or
     --vcsuri / --repo-path. When both are present, --component wins.
 
 When --commit is supplied and an SCE already exists for (targetVcs, commit)
@@ -131,8 +131,8 @@ func init() {
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertSourceBranchName, "source-branch-name", "", "(Optional) Source branch name (the branch the PR is being merged from)")
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertTargetBranchName, "target-branch-name", "", "(Optional) Target branch name (the branch the PR is being merged into)")
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertEndpoint, "endpoint", "", "(Optional) URL of the PR in the upstream SCM")
-	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertComponent, "component", "", "(Optional) Component UUID — explicit target for ORG_RW/FREEFORM keys. Not needed for COMPONENT keys (component is implicit). Mutually exclusive with --vcsuri.")
-	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertVcsUri, "vcsuri", "", "(Optional) VCS repository URI — for ORG_RW/FREEFORM keys when --component is not supplied. Mutually exclusive with --component. Not used by COMPONENT keys.")
+	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertComponent, "component", "", "(Optional) Component UUID or name: explicit target for ORG_RW/FREEFORM keys. Not needed for COMPONENT keys (component is implicit). An unknown name is an error; the pull request is not registered by repository instead.")
+	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertVcsUri, "vcsuri", "", "(Optional) VCS repository URI: for ORG_RW/FREEFORM keys when --component is not supplied. With a component name it must be that component's repository; with a component UUID it is ignored. Not used by COMPONENT keys.")
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertRepoPath, "repo-path", "", "(Optional) Repository path for monorepo components")
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertVcsDisplayName, "vcs-display-name", "", "(Optional) Display name for VCS repository (used when auto-creating)")
 	pullRequestUpsertCmd.PersistentFlags().StringVar(&prUpsertCommit, "commit", "", "(Optional) Commit SHA. When set and the SCE for (targetVcs, commit) already exists, the PR head is advanced to that SCE")

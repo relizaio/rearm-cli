@@ -66,7 +66,8 @@ var bomScoreCmd = &cobra.Command{
 	Short: "Score an SBOM against the CISA 2026, NTIA 2021 and FDA minimum elements",
 	Long: `Score one CycloneDX (JSON, XML; 1.0 to 1.7) or SPDX (JSON, YAML, tag-value; 2.1 to 2.3) file
 against the CISA 2026 minimum elements (cisa-2026), the NTIA 2021 minimum elements (ntia-2021) or the
-FDA premarket SBOM content (fda), and write a versioned report. Local only: no server, no credentials.
+FDA premarket SBOM content (fda-premarket; its older name fda still works), and write a versioned
+report. Local only: no server, no credentials.
 
 With --signature-key the root signature (CycloneDX JSON, JSF) is verified with that public key; the
 cisa-2026 signature check passes only when the signature verifies with it (a signature the engine
@@ -120,6 +121,7 @@ func RunBomScore(opts BomScoreOptions, stdin io.Reader, stdout, stderr io.Writer
 	for _, k := range bomscore.ProfileKeys() {
 		valid[k] = true
 	}
+	valid[string(bomscore.ProfileFDAOld)] = true
 	for _, p := range profiles {
 		if !valid[p] {
 			fmt.Fprintf(stderr, "unknown --profile %q; valid profiles: %s\n", p, strings.Join(bomscore.ProfileKeys(), ", "))
