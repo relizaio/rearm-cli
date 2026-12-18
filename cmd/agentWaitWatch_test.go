@@ -22,6 +22,14 @@ type fakeWatch struct {
 	details    []map[string]map[string]interface{}
 	scopeReads int
 	taskReads  [][]string
+	// closed is the sessions sessionOpen says are closed; every other one is open.
+	closed       map[string]bool
+	sessionReads []string
+}
+
+func (f *fakeWatch) sessionOpen(session string) (bool, error) {
+	f.sessionReads = append(f.sessionReads, session)
+	return !f.closed[session], nil
 }
 
 func (f *fakeWatch) scope(session, board string) ([]map[string]interface{}, []map[string]interface{}, error) {
@@ -36,6 +44,9 @@ func (f *fakeWatch) tasks(uuids []string) ([]map[string]interface{}, error) {
 		i = len(f.details) - 1
 	}
 	var out []map[string]interface{}
+	if i < 0 {
+		return out, nil
+	}
 	for _, u := range uuids {
 		if d, ok := f.details[i][u]; ok {
 			out = append(out, d)
@@ -56,6 +67,15 @@ func watcher(t *testing.T, state string) waitOpts {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return o
+}
+
+// watcherAll is a watch with --changes all: every change on a task the session signed off on, as before
+// --changes, for the tests of how a change is read and kept.
+func watcherAll(t *testing.T, state string) waitOpts {
+	t.Helper()
+	o := watcher(t, state)
+	o.changes = watchChangesAll
 	return o
 }
 
@@ -163,7 +183,7 @@ func changesOf(printed map[string]interface{}) []map[string]interface{} {
 }
 
 func TestWatchWakesOnARejectionWithTheRoundsSinceTheSessionsSignOff(t *testing.T) {
-	o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o := watcherAll(t, filepath.Join(t.TempDir(), "w.json"))
 	f := &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{snapEntry("RD-1", "QUEUED", "coder", "rel-test")}}},
 		worked: worked("RD-1"), roles: boardRoles, details: []map[string]map[string]interface{}{{"u-RD-1": rejected()}}}
 	code, printed := runWatch(t, o, f)
@@ -321,7 +341,7 @@ func TestWatchKeepsTheEventCursorBetweenRuns(t *testing.T) {
 
 func TestWatchReportsAChangeOnceAndASecondRejectionAgain(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "w.json")
-	o := watcher(t, state)
+	o := watcherAll(t, state)
 	queued := snaps{{snapEntry("RD-1", "QUEUED", "coder", "rel-test")}}
 	one := []map[string]map[string]interface{}{{"u-RD-1": rejected()}}
 	if code, _ := runWatch(t, o, &fakeWatch{fakeBoard: &fakeBoard{snapshots: queued}, worked: worked("RD-1"), roles: boardRoles, details: one}); code != waitExitWork {
@@ -376,7 +396,7 @@ func TestWatchQuestionsDedupeAndAnEmptiedSetComesBack(t *testing.T) {
 
 func TestAnOfferWinsOverAWatchChange(t *testing.T) {
 	offer := map[string]interface{}{"task": map[string]interface{}{"uuid": "t9"}, "role": "architect"}
-	o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o := watcherAll(t, filepath.Join(t.TempDir(), "w.json"))
 	f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offer}, snapshots: snaps{{snapEntry("RD-1", "QUEUED", "coder", "rel-test")}}},
 		worked: worked("RD-1"), roles: boardRoles, details: []map[string]map[string]interface{}{{"u-RD-1": rejected()}}}
 	code, printed := runWatch(t, o, f)
@@ -439,7 +459,7 @@ func TestWatchWakesARejectingReviewerOnTheProducersNextRound(t *testing.T) {
 		signOff("coder-s", "coder", "PASSED", "2026-09-27T11:30:00Z")},
 		[]map[string]interface{}{doc("rel-notes2", "DETAILED_DESIGN", 2, "2026-09-27T11:29:00Z", ""),
 			doc("rel-review", "BOARD_REVIEW_ITEMS", 1, "2026-09-27T09:59:00Z", "REJECTED")}, nil)
-	o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o := watcherAll(t, filepath.Join(t.TempDir(), "w.json"))
 	f := &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{snapEntry("RD-7", "QUEUED", "tester", "rel-notes2")}}},
 		worked: worked("RD-7"), roles: boardRoles, details: []map[string]map[string]interface{}{{"u-RD-7": resubmitted}}}
 	code, printed := runWatch(t, o, f)
@@ -454,7 +474,7 @@ func TestWatchWakesARejectingReviewerOnTheProducersNextRound(t *testing.T) {
 	forward := taskDetail("RD-7", "QUEUED", "tester", []map[string]interface{}{
 		signOff(me, "reviewer", "PASSED", "2026-09-27T10:00:00Z"),
 		signOff("coder-s", "coder", "PASSED", "2026-09-27T11:30:00Z")}, nil, nil)
-	o = watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o = watcherAll(t, filepath.Join(t.TempDir(), "w.json"))
 	f = &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{snapEntry("RD-7", "QUEUED", "tester")}}},
 		worked: worked("RD-7"), roles: boardRoles, details: []map[string]map[string]interface{}{{"u-RD-7": forward}}}
 	if code, printed := runWatch(t, o, f); code != waitExitTimeout {
