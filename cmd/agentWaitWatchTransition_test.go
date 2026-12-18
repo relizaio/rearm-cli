@@ -60,7 +60,7 @@ func transition(t *testing.T, label string, c map[string]interface{}, from, to, 
 
 func TestWatchChangePrintsItsOwnTransitionAcrossAPickUpAndASecondRejection(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "w.json")
-	o := watcher(t, state)
+	o := watcherAll(t, state)
 
 	// The tester rejects: the SIGNOFF row and the routing row, ASSIGNED to QUEUED, queued for the coder.
 	// It wakes, marked new.

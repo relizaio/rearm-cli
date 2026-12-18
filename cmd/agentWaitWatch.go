@@ -32,6 +32,14 @@ import (
 //       session's to answer (task RD4-14): its task is open and the session published no round of
 //       the answering role's specification on it since it was asked;
 //   (c) an ALERT, PAUSED or RESUMED event since the cursor.
+// Each of them only when it is the session's (task t20261217-063836-18973). With --changes own, the
+// default, a change wakes only when the task now sits with one of the session's roles, or it is parked
+// (not queued or assigned) after a hop rejected or returned the session's own output. A question wakes
+// only the session that answers it: the one holding the task, else the one assigned it as the answering
+// role, else the newest to sign off as that role while it is open; when there is none, every session of
+// the role. An offer the session was already woken on wakes it again only after --repeat-offer-after,
+// or once a task it held then left it. An ALERT still wakes every worker: a board event names no task
+// and no role.
 // It wakes only on what it has not reported (as the coordinator's wait, task RD3-15): the changes
 // and the questions each poll saw, and the event cursor, are kept in --state.
 // Whatever ends the wait -- an offer, a change, a question, an event or the timeout -- the watch has read
@@ -51,9 +59,18 @@ const (
 	signOffs { role session signedOffAt outcome }
 	returns { role session reason returnedAt }
 	reopens { role at reason by { kind name } }
+	assignment { session role }
 	statusHistory { from to at trigger actor { kind } }
 	documents { uuid createdDate document { specification path round advisory publishedByRole session reviewItems { verdict } } }
 } }`
+	watchSessionOp = `query AgentWaitWatchSession($sessionUuid: ID!) { sessionProgrammatic(sessionUuid: $sessionUuid) { uuid status } }`
+	// watchSessionOpen is the status of a session that can still answer.
+	watchSessionOpen = "OPEN"
+	// watchStatusQueued and watchStatusAssigned are the task statuses in which a task sits with its role.
+	watchStatusQueued   = "QUEUED"
+	watchStatusAssigned = "ASSIGNED"
+	// watchActorSession is the actor kind of a session, as a snapshot's holder names it.
+	watchActorSession = "SESSION"
 	// watchTasksPage is the most tasks one AgentTasksByUuid read takes.
 	watchTasksPage = 100
 	// watchRescopeEvery is how often a watch reads the session's tasks and the board's roles again.
@@ -67,6 +84,8 @@ type watchReader interface {
 	scope(session, board string) (worked, roles []map[string]interface{}, err error)
 	// tasks is the named tasks with their hops, status history and documents.
 	tasks(uuids []string) ([]map[string]interface{}, error)
+	// sessionOpen says whether a session is open: one that is closed answers no question.
+	sessionOpen(session string) (bool, error)
 }
 
 // watching checks and completes the options of a worker's --watch.
@@ -84,8 +103,36 @@ func (o waitOpts) watching() (waitOpts, error) {
 		}
 		o.statePath = filepath.Join(home, ".rearm", "wait-"+o.board+"-watch-"+o.session+".json")
 	}
+	if o.changes == "" {
+		o.changes = watchChangesOwn
+	}
+	if o.offerQuiet < 0 {
+		return o, fmt.Errorf("--repeat-offer-after is 0 or positive, e.g. 30m")
+	}
 	o.watch = true
 	return o, nil
+}
+
+// watchChanges is which changes a watch wakes on (--changes).
+type watchChanges string
+
+const (
+	// watchChangesOwn: a change whose task now sits with one of the session's roles, or whose hop took the
+	// session's own output.
+	watchChangesOwn watchChanges = "own"
+	// watchChangesAll: every change on a task the session signed off on, as before --changes.
+	watchChangesAll watchChanges = "all"
+	// watchChangesNone: no change; the session learns of its work from offers alone.
+	watchChangesNone watchChanges = "none"
+)
+
+// watchChangesOf reads --changes.
+func watchChangesOf(v string) (watchChanges, error) {
+	switch c := watchChanges(strings.ToLower(strings.TrimSpace(v))); c {
+	case watchChangesOwn, watchChangesAll, watchChangesNone:
+		return c, nil
+	}
+	return "", fmt.Errorf("--changes is own, all or none, not %q", v)
 }
 
 // watchChange is what happened to a task the session signed off on, as a wake prints it. From and To
@@ -100,9 +147,12 @@ type watchChange struct {
 	Role    string `json:"role,omitempty"`
 	Trigger string `json:"trigger"`
 	// By is the role whose hop rejected, returned or passed it, or who reopened it.
-	By     string `json:"by,omitempty"`
-	At     string `json:"at"`
-	Reason string `json:"reason,omitempty"`
+	By string `json:"by,omitempty"`
+	// YourOutput says the hop that rejected or returned it took the session's own output: the session's
+	// sign-off is the newest hop end before it.
+	YourOutput bool   `json:"yourOutput,omitempty"`
+	At         string `json:"at"`
+	Reason     string `json:"reason,omitempty"`
 	// Documents are the rounds published on the task since the session's last sign-off on it, oldest first.
 	Documents []watchDocument `json:"documents"`
 	// New is always printed: false marks a standing change, one an earlier wake reported (task RD5-7).
@@ -135,6 +185,8 @@ type watchQuestion struct {
 	AskedAt           string `json:"askedAt,omitempty"`
 	New               bool   `json:"new,omitempty"`
 	taskUuid          string
+	// holder is the session the snapshot says holds the task, or "".
+	holder string
 }
 
 func (q watchQuestion) id() string { return q.Task + " " + q.QuestionsRelease }
@@ -146,6 +198,16 @@ type watchKept struct {
 	Questions []string                 `json:"questions,omitempty"`
 	After     *int64                   `json:"after,omitempty"`
 	Since     string                   `json:"since,omitempty"`
+	// Offer is the last offer a wake reported, so the same offer does not wake the session again at once.
+	Offer *watchOfferKept `json:"offer,omitempty"`
+}
+
+// watchOfferKept is an offer a wake reported: what names it (offerId), when it was reported, and the
+// tasks the session held then (the snapshot's holder).
+type watchOfferKept struct {
+	Id   string   `json:"id"`
+	At   string   `json:"at"`
+	Held []string `json:"held,omitempty"`
 }
 
 type watchTaskKept struct {
@@ -153,6 +215,9 @@ type watchTaskKept struct {
 	// task that did not move is not read again.
 	Seen   string       `json:"seen"`
 	Change *watchChange `json:"change,omitempty"`
+	// Reported is the id of the change a wake last reported on the task, "" for none. A state written
+	// before it existed has none: its Change is the one reported.
+	Reported *string `json:"reported,omitempty"`
 	// Mine is what the session itself did on the task, read with the change. A state written before it
 	// existed has none, so the task is read again once.
 	Mine *watchMine `json:"mine,omitempty"`
@@ -188,10 +253,20 @@ type workerWatch struct {
 	changes   []watchChange
 	questions []watchQuestion
 	polled    bool
+	// roleNames is the session's roles by name, in lower case, as a task's role and a sign-off's name them.
+	roleNames map[string]bool
+	// answerer is, per question this run decided on, whether the session is the one to answer it.
+	answerer map[string]watchAnswer
+	// offer is the offer this run reports, kept in the state on exit; repeat says an earlier wake already
+	// reported it and it did not wake this one.
+	offer  *watchOfferKept
+	repeat bool
+	// held is the tasks the last poll's snapshot shows the session holding.
+	held []string
 }
 
 func newWorkerWatch(o waitOpts, clk waitClock) *workerWatch {
-	w := &workerWatch{opts: o, clk: clk}
+	w := &workerWatch{opts: o, clk: clk, answerer: map[string]watchAnswer{}}
 	// The cursor starts as the coordinator's does: --after, else where the last run stopped, else now.
 	st := readWatchState(o.statePath)
 	switch {
@@ -230,6 +305,9 @@ func watchedEventKind(kind string) bool {
 func (w *workerWatch) object(offer interface{}) map[string]interface{} {
 	out := w.cursorOut()
 	out["offer"] = offer
+	if offer != nil && w.repeat {
+		out["offerRepeat"] = true
+	}
 	changes, questions, events := w.changes, w.questions, w.events
 	if changes == nil {
 		changes = []watchChange{}
@@ -259,7 +337,66 @@ func (w *workerWatch) persist() {
 	if w.after == nil {
 		st.Since = w.since
 	}
+	if w.offer != nil && !w.repeat {
+		st.Offer = w.offer
+	}
 	writeWatchState(w.opts.statePath, st)
+}
+
+// offered takes the offer a poll brought, after the poll read the snapshot, and says whether it ends the
+// wait: not when it is the offer an earlier wake reported, within --repeat-offer-after of that wake, while
+// the session still holds every task it held then. The same offer is the same task, offered for the same
+// role, with the same newest status-history row: a re-queue or a new round writes a row and wakes again.
+// A task the session held that left it (a hop of the session ended) wakes it on the repeat too: a session
+// that put the offer off for want of a free hop takes it then. A repeat that does not wake still prints,
+// marked offerRepeat, when something else wakes the session. nil forgets the poll's offer.
+func (w *workerWatch) offered(offer interface{}) bool {
+	w.offer, w.repeat = nil, false
+	id := offerId(offer)
+	if id == "" {
+		return true
+	}
+	now := w.clk.now()
+	w.offer = &watchOfferKept{Id: id, At: now.UTC().Format(time.RFC3339Nano), Held: w.held}
+	if w.opts.offerQuiet <= 0 {
+		return true
+	}
+	last := readWatchState(w.opts.statePath).Offer
+	if last == nil || last.Id != id || !now.Before(timeOf(last.At).Add(w.opts.offerQuiet)) {
+		return true
+	}
+	if len(last.Held) == 0 {
+		// The session held nothing when it was woken: nothing kept it from taking the offer, so a repeat
+		// means the take failed or the session restarted, and it wakes again.
+		return true
+	}
+	for _, u := range last.Held {
+		if !contains(w.held, u) {
+			return true
+		}
+	}
+	w.repeat = true
+	return false
+}
+
+// offerId names an offer: its task, the role it is offered for, and the task's newest status-history
+// row; "" when the offer has no task uuid.
+func offerId(offer interface{}) string {
+	o, _ := offer.(map[string]interface{})
+	t, _ := o["task"].(map[string]interface{})
+	u := str(t["uuid"])
+	if u == "" {
+		return ""
+	}
+	row := ""
+	var newest time.Time
+	for _, h := range mapsOf(t["statusHistory"]) {
+		if at := timeOf(h["at"]); row == "" || !at.Before(newest) {
+			newest = at
+			row = str(h["at"]) + " " + str(h["trigger"]) + " " + str(h["to"])
+		}
+	}
+	return u + " " + str(o["role"]) + " " + row
 }
 
 // poll reads the board once and says woke when something it has not reported appeared: a change on a
@@ -277,6 +414,10 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 		}
 		w.worked, w.roles = watchScope(w.opts, worked, roles)
 		w.names, w.answers = roleFacts(roles)
+		w.roleNames = map[string]bool{}
+		for u := range w.roles {
+			w.roleNames[strings.ToLower(w.names[u])] = true
+		}
 		w.scoped, w.scopedAt = true, w.clk.now()
 	}
 	events, err := readBoardEvents(c, w.opts.board, &w.after, &w.since, watchedEventKind)
@@ -289,12 +430,17 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 		return false, err
 	}
 	byUuid := map[string]map[string]interface{}{}
+	w.held = nil
 	for _, e := range snap {
 		if t, _ := e["task"].(map[string]interface{}); t != nil {
 			u, _ := t["uuid"].(string)
 			byUuid[u] = e
+			if holderOf(e) == w.opts.session {
+				w.held = append(w.held, u)
+			}
 		}
 	}
+	sort.Strings(w.held)
 
 	// A first run has no state file: its baseline is the session's own sign-offs (task RD4-14).
 	first := !watchStateExists(w.opts.statePath)
@@ -308,7 +454,15 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 		if !had || last.Seen != seen || last.Mine == nil {
 			moved = append(moved, u)
 		}
-		kept[u] = watchTaskKept{Seen: seen, Change: last.Change, Mine: last.Mine}
+		reported := last.Reported
+		if reported == nil {
+			id := ""
+			if last.Change != nil {
+				id = last.Change.id()
+			}
+			reported = &id
+		}
+		kept[u] = watchTaskKept{Seen: seen, Change: last.Change, Mine: last.Mine, Reported: reported}
 	}
 	if len(moved) > 0 {
 		for _, u := range moved {
@@ -341,16 +495,29 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 	for _, t := range w.worked {
 		u, _ := t["uuid"].(string)
 		k := kept[u]
-		if k.Change == nil {
+		if k.Change == nil || !w.reports(*k.Change, holderOf(byUuid[u])) {
+			// A change that is not the session's is not listed, and stays unreported: should the task come
+			// to one of its roles later, the same change wakes it then.
 			continue
 		}
 		ch := *k.Change
-		last := st.Tasks[u].Change
-		ch.New = last == nil || last.id() != ch.id()
+		ch.New = *k.Reported != ch.id()
+		id := ch.id()
+		k.Reported = &id
+		kept[u] = k
 		woke = woke || ch.New
 		changes = append(changes, ch)
 	}
-	questions := questionsTo(snap, w.roles, w.names, w.answers, kept)
+	// A question the state lists was the session's when a poll listed it: it is not read again.
+	for _, id := range st.Questions {
+		if _, ok := w.answerer[id]; !ok {
+			w.answerer[id] = watchAnswer{mine: true}
+		}
+	}
+	questions, err := w.answering(r, questionsTo(snap, w.roles, w.names, w.answers, kept))
+	if err != nil {
+		return false, err
+	}
 	qids := make([]string, 0, len(questions))
 	for _, q := range questions {
 		qids = append(qids, q.id())
@@ -384,6 +551,123 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 	writeWatchState(w.opts.statePath, st)
 	w.changes, w.questions, w.polled = changes, questions, true
 	return woke, nil
+}
+
+// reports says whether a change is the session's to be woken on, by --changes; holder is the session the
+// snapshot says holds the task, or "".
+func (w *workerWatch) reports(ch watchChange, holder string) bool {
+	switch w.opts.changes {
+	case watchChangesAll:
+		return true
+	case watchChangesNone:
+		return false
+	}
+	if w.roleNames[strings.ToLower(ch.Role)] {
+		// A task another session already holds is that session's work, even in one of this session's roles.
+		return holder == "" || holder == w.opts.session
+	}
+	// A task queued for or assigned to a role sits with that role; one parked (AWAITING_COORDINATOR,
+	// ON_HOLD) sits with nobody, and a rejection of the session's own output that parked it is the
+	// session's to hear of.
+	return ch.YourOutput && ch.Status != watchStatusQueued && ch.Status != watchStatusAssigned
+}
+
+// answering keeps the questions the session is the one to answer: it holds the task as the answering
+// role, or, when no session of that role holds it, it is the newest to sign off on the task as that role.
+// When no session ever signed off as that role, or the newest one is closed (or its status cannot be
+// read), every session of the role is woken, as before. A task's hops, and the other session's status,
+// are read when the question is first seen in a run, and again when a "not the session's" decision is
+// stale (decided), never when the snapshot says the session holds the task.
+func (w *workerWatch) answering(r watchReader, qs []watchQuestion) ([]watchQuestion, error) {
+	var unread []string
+	for _, q := range qs {
+		if !w.decided(q) && q.holder != w.opts.session && !contains(unread, q.taskUuid) {
+			unread = append(unread, q.taskUuid)
+		}
+	}
+	details := map[string]map[string]interface{}{}
+	for i := 0; i < len(unread); i += watchTasksPage {
+		end := i + watchTasksPage
+		if end > len(unread) {
+			end = len(unread)
+		}
+		read, err := r.tasks(unread[i:end])
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range read {
+			details[str(d["uuid"])] = d
+		}
+	}
+	out := []watchQuestion{}
+	for _, q := range qs {
+		mine := w.answerer[q.id()].mine
+		if !w.decided(q) {
+			mine = true
+			if q.holder != w.opts.session {
+				who, held := answererOf(details[q.taskUuid], q.AnsweringRole)
+				if who != "" && who != w.opts.session {
+					open := held
+					if !held {
+						// A failed read wakes it: a question must not go to a session that cannot answer.
+						open, _ = r.sessionOpen(who)
+					}
+					mine = !open
+				}
+			}
+			w.answerer[q.id()] = watchAnswer{mine: mine, holder: q.holder, at: w.clk.now()}
+		}
+		if mine {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
+// watchAnswer is a run's decision on whether the session answers a question: the snapshot's holder of the
+// task and the time it was decided on.
+type watchAnswer struct {
+	mine   bool
+	holder string
+	at     time.Time
+}
+
+// decided says whether the run's decision on the question stands. One that it is the session's stands
+// while the question does; one that it is not is taken again once the task's holder changes (the session
+// or another took it up) or watchRescopeEvery after it was made (the answering session may have closed).
+func (w *workerWatch) decided(q watchQuestion) bool {
+	a, ok := w.answerer[q.id()]
+	if !ok {
+		return false
+	}
+	if a.mine {
+		return true
+	}
+	return q.holder != w.opts.session && a.holder == q.holder && w.clk.now().Before(a.at.Add(watchRescopeEvery))
+}
+
+// answererOf is the session to answer a question to the role on the task: the session assigned the task
+// as that role (held), else the newest to sign off on it as that role; "" when the task was not read or
+// no session of that role holds it or signed off on it.
+func answererOf(t map[string]interface{}, role string) (string, bool) {
+	if t == nil {
+		return "", false
+	}
+	role = strings.ToLower(role)
+	if a, _ := t["assignment"].(map[string]interface{}); a != nil && strings.ToLower(str(a["role"])) == role {
+		return str(a["session"]), true
+	}
+	who := ""
+	var newest time.Time
+	for _, s := range mapsOf(t["signOffs"]) {
+		if strings.ToLower(str(s["role"])) != role {
+			continue
+		}
+		if at := timeOf(s["signedOffAt"]); who == "" || !at.Before(newest) {
+			newest, who = at, str(s["session"])
+		}
+	}
+	return who, false
 }
 
 // watchScope is the session's tasks on the board, and the uuids of the roles it waits as: --role
@@ -506,8 +790,33 @@ func changeOf(t map[string]interface{}, session string) *watchChange {
 	status, _ := t["status"].(string)
 	role, _ := t["role"].(string)
 	from, to := transitionOf(t, newest.trigger, newest.at)
-	return &watchChange{Task: taskName(t), Uuid: str(t["uuid"]), From: from, To: to, Status: status, Role: role, Trigger: newest.trigger, By: newest.by, At: newest.raw, Reason: newest.reason,
-		Documents: documentsSince(t, mine)}
+	yours := (newest.trigger == "REJECTED" || newest.trigger == "RETURNED") && tookOutputOf(t, session, newest.at)
+	return &watchChange{Task: taskName(t), Uuid: str(t["uuid"]), From: from, To: to, Status: status, Role: role, Trigger: newest.trigger, By: newest.by, YourOutput: yours,
+		At: newest.raw, Reason: newest.reason, Documents: documentsSince(t, mine)}
+}
+
+// tookOutputOf says whether the newest hop end or reopen on the task before the instant is a pass by the session:
+// the hop that ended at the instant worked on the session's output.
+func tookOutputOf(t map[string]interface{}, session string, at time.Time) bool {
+	who, passed := "", false
+	var newest time.Time
+	seen := false
+	end := func(when time.Time, s string, pass bool) {
+		if !when.Before(at) || (seen && when.Before(newest)) {
+			return
+		}
+		newest, who, passed, seen = when, s, pass, true
+	}
+	for _, s := range mapsOf(t["signOffs"]) {
+		end(timeOf(s["signedOffAt"]), str(s["session"]), str(s["outcome"]) != "REJECTED")
+	}
+	for _, r := range mapsOf(t["returns"]) {
+		end(timeOf(r["returnedAt"]), str(r["session"]), false)
+	}
+	for _, r := range mapsOf(t["reopens"]) {
+		end(timeOf(r["at"]), "", false)
+	}
+	return seen && passed && who == session
 }
 
 // transitionOf is the status the task left at the change and the one the change's transaction left it
@@ -637,10 +946,19 @@ func questionsTo(snap []map[string]interface{}, roles map[string]bool, names map
 		asking := str(q["askingRole"])
 		out = append(out, watchQuestion{Task: taskName(t), AskingRole: watchRoleName(names, asking), AskingRoleUuid: asking,
 			AnsweringRole: watchRoleName(names, answering), AnsweringRoleUuid: answering,
-			QuestionsRelease: str(q["questionsRelease"]), AskedAt: str(q["askedAt"]), taskUuid: u})
+			QuestionsRelease: str(q["questionsRelease"]), AskedAt: str(q["askedAt"]), taskUuid: u, holder: holderOf(e)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].id() < out[j].id() })
 	return out
+}
+
+// holderOf is the session a snapshot entry says holds the task, or "".
+func holderOf(e map[string]interface{}) string {
+	h, _ := e["holder"].(map[string]interface{})
+	if str(h["kind"]) != watchActorSession {
+		return ""
+	}
+	return str(h["uuid"])
 }
 
 // answeredBy says whether the session published, after the instant, a round of one of the answering
@@ -764,6 +1082,15 @@ func (cliWaitClient) scope(session, board string) ([]map[string]interface{}, []m
 		return nil, nil, fmt.Errorf("session %s not found", session)
 	}
 	return mapsOf(s["tasksWorked"]), mapsOf(data["agentTaskRoleConfigsProgrammatic"]), nil
+}
+
+func (cliWaitClient) sessionOpen(session string) (bool, error) {
+	data, err := sendGraphQLRequest(watchSessionOp, map[string]interface{}{"sessionUuid": session})
+	if err != nil {
+		return false, err
+	}
+	s, _ := data["sessionProgrammatic"].(map[string]interface{})
+	return str(s["status"]) == watchSessionOpen, nil
 }
 
 func (cliWaitClient) tasks(uuids []string) ([]map[string]interface{}, error) {

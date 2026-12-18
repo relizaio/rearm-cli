@@ -153,7 +153,7 @@ func TestQuestionsPrintRoleNamesWithTheUuidsBeside(t *testing.T) {
 // again; the change it kept is not reported twice.
 func TestAStateWithoutTheSessionsRecordReadsEachTaskOnce(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "w.json")
-	o := watcher(t, state)
+	o := watcherAll(t, state)
 	queued := snaps{{snapEntry("RD-1", "QUEUED", "coder", "rel-test")}}
 	one := []map[string]map[string]interface{}{{"u-RD-1": rejected()}}
 	if code, _ := runWatch(t, o, &fakeWatch{fakeBoard: &fakeBoard{snapshots: queued}, worked: worked("RD-1"), roles: producingRoles, details: one}); code != waitExitWork {

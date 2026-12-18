@@ -42,7 +42,7 @@ var anOffer = map[string]interface{}{"task": map[string]interface{}{"uuid": "t9"
 
 func TestAnOfferWakeKeepsWhatItSawAndTheNextRunStaysQuiet(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "w.json")
-	o := watcher(t, state)
+	o := watcherAll(t, state)
 	board := snaps{{snapEntry("RD-1", "QUEUED", "coder", "rel-test"), askedOf("RD-5")}}
 	details := []map[string]map[string]interface{}{{"u-RD-1": rejected()}}
 	f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{anOffer}, snapshots: board},
@@ -205,7 +205,7 @@ func TestTheWatchObjectOnEveryWakeReason(t *testing.T) {
 		}, waitExitTimeout, false},
 	}
 	for _, c := range cases {
-		o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+		o := watcherAll(t, filepath.Join(t.TempDir(), "w.json"))
 		code, printed := runWatch(t, o, c.board())
 		if code != c.code {
 			t.Errorf("%s: exit %d, want %d: %v", c.name, code, c.code, printed)
