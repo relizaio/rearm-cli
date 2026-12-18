@@ -192,6 +192,13 @@ func TestChangesFlagValues(t *testing.T) {
 	}
 }
 
+// busy is a board where the session holds RD-2: one of its hops runs.
+func busy() snaps {
+	e := snapEntry("RD-2", "ASSIGNED", "architect")
+	e["holder"] = map[string]interface{}{"kind": "SESSION", "uuid": me}
+	return snaps{{e}}
+}
+
 // offerOf is an offer of task t9 for role, whose newest status-history row is at at.
 func offerOf(role, at string) map[string]interface{} {
 	return map[string]interface{}{"role": role, "task": map[string]interface{}{"uuid": "t9", "key": "RD-9",
@@ -209,7 +216,7 @@ func TestARepeatOfferDoesNotWakeAgainWithinTheWindow(t *testing.T) {
 	o := watcher(t, state)
 	o.offerQuiet = 30 * time.Minute
 	run := func(offer interface{}, clk *fakeClock) (int, map[string]interface{}) {
-		f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offer}, snapshots: snaps{{}}}, worked: worked(), roles: boardRoles}
+		f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offer}, snapshots: busy()}, worked: worked(), roles: boardRoles}
 		var out bytesBuffer
 		code := runWait(o, f, clk, &out)
 		return code, out.object(t)
@@ -253,7 +260,7 @@ func TestARepeatOfferPrintsWhenAnotherReasonWakes(t *testing.T) {
 	o := watcher(t, state)
 	o.offerQuiet = 30 * time.Minute
 	clk := start()
-	f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offerOf("architect", "2026-09-27T11:00:00Z")}, snapshots: snaps{{}}},
+	f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offerOf("architect", "2026-09-27T11:00:00Z")}, snapshots: busy()},
 		worked: worked(), roles: boardRoles}
 	var out bytesBuffer
 	if code := runWait(o, f, clk, &out); code != waitExitWork {
@@ -261,7 +268,7 @@ func TestARepeatOfferPrintsWhenAnotherReasonWakes(t *testing.T) {
 	}
 	first := readWatchState(state).Offer
 	clk.t = clk.t.Add(time.Minute)
-	f = &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offerOf("architect", "2026-09-27T11:00:00Z")}, snapshots: snaps{{}},
+	f = &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offerOf("architect", "2026-09-27T11:00:00Z")}, snapshots: busy(),
 		pages: []eventPage{{Events: []map[string]interface{}{{"seq": float64(5), "kind": "PAUSED"}}}}}, worked: worked(), roles: boardRoles}
 	out = bytesBuffer{}
 	code := runWait(o, f, clk, &out)
@@ -316,6 +323,55 @@ func TestARepeatOfferWakesOnceATaskTheSessionHeldLeftIt(t *testing.T) {
 	// RD-3's hop ended: the repeat wakes.
 	if code := run(held("RD-2", "RD-4")); code != waitExitWork {
 		t.Errorf("the repeat after a held task left the session did not wake: exit %d", code)
+	}
+}
+
+// A session that held nothing when it was woken on an offer had nothing keeping it from the offer: a
+// repeat means its take failed or it restarted, and it wakes at once.
+func TestARepeatOfferWakesAnIdleSession(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "w.json")
+	o := watcher(t, state)
+	o.offerQuiet = 30 * time.Minute
+	clk := start()
+	for i := 0; i < 2; i++ {
+		f := &fakeWatch{fakeBoard: &fakeBoard{offers: []interface{}{offerOf("architect", "2026-09-27T11:00:00Z")}, snapshots: snaps{{}}},
+			worked: worked(), roles: boardRoles}
+		var out bytesBuffer
+		if code := runWait(o, f, clk, &out); code != waitExitWork {
+			t.Errorf("run %d: the offer to an idle session did not wake it: exit %d", i, code)
+		}
+		clk.t = clk.t.Add(time.Minute)
+	}
+}
+
+// A rejection back to the session's role that another session of the role already took up is that
+// session's work: it does not wake this one.
+func TestOwnChangesDoNotWakeWhenAnotherSessionHoldsTheTask(t *testing.T) {
+	d := taskDetail("RD-1", "ASSIGNED", "architect", []map[string]interface{}{
+		signOff(me, "architect", "PASSED", "2026-09-27T09:00:00Z"),
+		signOff("srev-s", "security_reviewer", "REJECTED", "2026-09-27T11:30:00Z"),
+	}, nil, nil)
+	for holder, want := range map[string]int{"arch-b": waitExitTimeout, me: waitExitWork} {
+		o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+		e := snapEntry("RD-1", "ASSIGNED", "architect")
+		e["holder"] = map[string]interface{}{"kind": "SESSION", "uuid": holder}
+		f := &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{e}}}, worked: worked("RD-1"), roles: boardRoles,
+			details: []map[string]map[string]interface{}{{"u-RD-1": d}}}
+		if code, printed := runWatch(t, o, f); code != want {
+			t.Errorf("held by %s: exit %d, want %d: %v", holder, code, want, printed["changes"])
+		}
+	}
+}
+
+// A reopen between the session's pass and the rejection makes the rejected output not the session's.
+func TestYourOutputIsNotTheSessionsAfterAReopen(t *testing.T) {
+	d := taskDetail("RD-1", "AWAITING_COORDINATOR", "tester", []map[string]interface{}{
+		signOff(me, "architect", "PASSED", "2026-09-27T09:00:00Z"),
+		signOff("tester-s", "tester", "REJECTED", "2026-09-27T11:30:00Z"),
+	}, nil, map[string]interface{}{"reopens": []interface{}{map[string]interface{}{"at": "2026-09-27T10:00:00Z",
+		"by": map[string]interface{}{"kind": "USER", "name": "human"}}}})
+	if ch := changeOf(d, me); ch == nil || ch.YourOutput {
+		t.Errorf("a rejection after a reopen is credited to the session's pass: %+v", ch)
 	}
 }
 
@@ -379,6 +435,49 @@ func TestAQuestionWakesOnlyTheSessionThatAnswersIt(t *testing.T) {
 	none := taskDetail("RD-4", "ASSIGNED", "tester", nil, nil, nil)
 	if code, _ := coderWatch(t, "tester-s", none); code != waitExitWork {
 		t.Errorf("no coder signed off: exit %d", code)
+	}
+}
+
+// A run's "not mine" on a question is taken again when the task's holder changes or after an hour: the
+// session took the task up, or the coder that signed off last closed during a long wait.
+func TestAQuestionNotTheSessionsIsDecidedAgain(t *testing.T) {
+	o := watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o.roles = []string{"coder"}
+	o.timeout = 10 * time.Minute
+	signed := taskDetail("RD-4", "ASSIGNED", "tester", []map[string]interface{}{signOff("coder-b", "coder", "PASSED", "2026-09-27T10:00:00Z")}, nil,
+		map[string]interface{}{"assignment": map[string]interface{}{"session": "tester-s", "role": "tester"}})
+	// Held by the tester for two polls, then by this session.
+	f := &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{questionOn("tester-s")}, {questionOn("tester-s")}, {questionOn(me)}}},
+		roles: producingRoles, details: []map[string]map[string]interface{}{{"u-RD-4": signed}}, closed: map[string]bool{}}
+	code, printed := runWatch(t, o, f)
+	if code != waitExitWork || len(questionsOf(printed)) != 1 || f.polls != 3 {
+		t.Errorf("the session took the task up: exit %d after %d polls, questions %v", code, f.polls, printed["questions"])
+	}
+	// coder-b closes while the wait runs: an hour on, the decision is taken again and the session wakes.
+	o = watcher(t, filepath.Join(t.TempDir(), "w.json"))
+	o.roles = []string{"coder"}
+	o.timeout = 3 * time.Hour
+	f = &fakeWatch{fakeBoard: &fakeBoard{snapshots: snaps{{questionOn("tester-s")}}},
+		roles: producingRoles, details: []map[string]map[string]interface{}{{"u-RD-4": signed}}, closed: map[string]bool{}}
+	clk := start()
+	closer := &closingClock{fakeClock: clk, f: f, at: clk.t.Add(10 * time.Minute)}
+	var out bytesBuffer
+	if code := runWait(o, f, closer, &out); code != waitExitWork || clk.t.Before(closer.at.Add(50*time.Minute)) {
+		t.Errorf("the closed answerer: exit %d at %v", code, clk.t)
+	}
+}
+
+// closingClock closes coder-b on the fake board once the clock passes at.
+type closingClock struct {
+	*fakeClock
+	f  *fakeWatch
+	at time.Time
+}
+
+func (c *closingClock) sleep(d time.Duration) {
+	c.fakeClock.sleep(d)
+	if !c.t.Before(c.at) {
+		c.f.closed["coder-b"] = true
 	}
 }
 

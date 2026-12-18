@@ -219,6 +219,7 @@ func runWait(o waitOpts, c waitClient, clk waitClock, out io.Writer) int {
 				// questions this exit prints, and it prints the watch object with the offer inside it. An offer
 				// still wins: it ends the wait even when that read fails.
 				woke, werr := watch.poll(c)
+				// A failed read wakes on the offer, repeat or not: the watch cannot tell what the session holds.
 				if done && werr == nil && !watch.offered(result) {
 					// The offer an earlier wake reported, while the session still holds what it held then: it
 					// does not end the wait again, and prints when something else wakes it.
@@ -728,25 +729,29 @@ events), an offer's poll included.
 
 A watch wakes only on what is the session's (task t20261217-063836-18973). --changes own (the
 default) lists and wakes on a change only when the task now sits with one of the session's roles
-(its role is one of them, queued or assigned), or when it is parked (not QUEUED or ASSIGNED, e.g.
-AWAITING_COORDINATOR or ON_HOLD) after a hop rejected or returned the session's own output: the
-session's pass is the newest hop end before it, printed as "yourOutput": true. A rejection that sent
-the task to another role is not listed, and stays unreported: when the task later comes to one of
-the session's roles, it wakes then. --changes all lists and wakes on every change described above,
-as before; --changes none on none. A question wakes only the session that answers it: the one the
+(its role is one of them, queued, or held by the session itself: one another session holds is that
+session's work), or when it is parked (not QUEUED or ASSIGNED, e.g. AWAITING_COORDINATOR or
+ON_HOLD) after a hop rejected or returned the session's own output: the session's pass is the
+newest hop end or reopen before it, printed as "yourOutput": true. A rejection that sent the task
+to another role is not listed, and stays unreported: when the task later comes to one of the
+session's roles, it wakes then. --changes all lists and wakes on every change described above, as
+before; --changes none on none. A question wakes only the session that answers it: the one the
 snapshot says holds the task; else, when a session holds it as the answering role, that one; else
 the newest to sign off on the task as the answering role, while that session is open. When no
 session of that role ever signed off on it, or the newest one is closed (or its status cannot be
-read), every session of the role wakes, as before. An offer the session was already woken on
-(the same task, offered for the same role, with the same newest status-history row) does not end
-the wait again within --repeat-offer-after (default 30m) of that wake, while the session still holds
-every task it held then: it started on the offer and its hop has not assigned it yet. A re-queue or
-a new round writes a new row and wakes at once; a task the session held that left it (one of its
-hops ended, so a session that put the offer off for want of a free hop can take it now) wakes it on
-the repeat; and past the window the standing offer wakes once more. A repeat that did not wake
-still prints, as "offer" with "offerRepeat": true, when something else wakes the session.
---repeat-offer-after 0 wakes on every poll that brings an offer. ALERT, PAUSED and RESUMED still wake every worker: a board
-event names no task and no role.
+read), every session of the role wakes, as before. A run takes a "not the session's" decision again
+when the task's holder changes, or an hour after it made it. An offer the session was already woken
+on (the same task, offered for the same role, with the same newest status-history row) does not end
+the wait again within --repeat-offer-after (default 30m) of that wake, while the session still
+holds every task it held then, and it held at least one: it started on the offer and its hop has
+not assigned it yet. A session that held nothing had nothing keeping it from the offer, so a repeat
+(its take failed, or it restarted) wakes it. A re-queue or a new round writes a new row and wakes
+at once; a task the session held that left it (one of its hops ended, so a session that put the
+offer off for want of a free hop can take it now) wakes it on the repeat; and past the window the
+standing offer wakes once more. A repeat that did not wake still prints, as "offer" with
+"offerRepeat": true, when something else wakes the session. --repeat-offer-after 0 wakes on every
+poll that brings an offer. ALERT, PAUSED and RESUMED still wake every worker: a board event names
+no task and no role.
 
 A worker's poll that brings no offer also asks, at the first such poll and then at most every 5
 minutes, which queued tasks its roles would be offered but for the same-agent rule: the agent of a

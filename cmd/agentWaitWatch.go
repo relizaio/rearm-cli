@@ -66,6 +66,11 @@ const (
 	watchSessionOp = `query AgentWaitWatchSession($sessionUuid: ID!) { sessionProgrammatic(sessionUuid: $sessionUuid) { uuid status } }`
 	// watchSessionOpen is the status of a session that can still answer.
 	watchSessionOpen = "OPEN"
+	// watchStatusQueued and watchStatusAssigned are the task statuses in which a task sits with its role.
+	watchStatusQueued   = "QUEUED"
+	watchStatusAssigned = "ASSIGNED"
+	// watchActorSession is the actor kind of a session, as a snapshot's holder names it.
+	watchActorSession = "SESSION"
 	// watchTasksPage is the most tasks one AgentTasksByUuid read takes.
 	watchTasksPage = 100
 	// watchRescopeEvery is how often a watch reads the session's tasks and the board's roles again.
@@ -251,7 +256,7 @@ type workerWatch struct {
 	// roleNames is the session's roles by name, in lower case, as a task's role and a sign-off's name them.
 	roleNames map[string]bool
 	// answerer is, per question this run decided on, whether the session is the one to answer it.
-	answerer map[string]bool
+	answerer map[string]watchAnswer
 	// offer is the offer this run reports, kept in the state on exit; repeat says an earlier wake already
 	// reported it and it did not wake this one.
 	offer  *watchOfferKept
@@ -261,7 +266,7 @@ type workerWatch struct {
 }
 
 func newWorkerWatch(o waitOpts, clk waitClock) *workerWatch {
-	w := &workerWatch{opts: o, clk: clk, answerer: map[string]bool{}}
+	w := &workerWatch{opts: o, clk: clk, answerer: map[string]watchAnswer{}}
 	// The cursor starts as the coordinator's does: --after, else where the last run stopped, else now.
 	st := readWatchState(o.statePath)
 	switch {
@@ -358,6 +363,11 @@ func (w *workerWatch) offered(offer interface{}) bool {
 	}
 	last := readWatchState(w.opts.statePath).Offer
 	if last == nil || last.Id != id || !now.Before(timeOf(last.At).Add(w.opts.offerQuiet)) {
+		return true
+	}
+	if len(last.Held) == 0 {
+		// The session held nothing when it was woken: nothing kept it from taking the offer, so a repeat
+		// means the take failed or the session restarted, and it wakes again.
 		return true
 	}
 	for _, u := range last.Held {
@@ -485,7 +495,7 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 	for _, t := range w.worked {
 		u, _ := t["uuid"].(string)
 		k := kept[u]
-		if k.Change == nil || !w.reports(*k.Change) {
+		if k.Change == nil || !w.reports(*k.Change, holderOf(byUuid[u])) {
 			// A change that is not the session's is not listed, and stays unreported: should the task come
 			// to one of its roles later, the same change wakes it then.
 			continue
@@ -501,7 +511,7 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 	// A question the state lists was the session's when a poll listed it: it is not read again.
 	for _, id := range st.Questions {
 		if _, ok := w.answerer[id]; !ok {
-			w.answerer[id] = true
+			w.answerer[id] = watchAnswer{mine: true}
 		}
 	}
 	questions, err := w.answering(r, questionsTo(snap, w.roles, w.names, w.answers, kept))
@@ -543,8 +553,9 @@ func (w *workerWatch) poll(c waitClient) (bool, error) {
 	return woke, nil
 }
 
-// reports says whether a change is the session's to be woken on, by --changes.
-func (w *workerWatch) reports(ch watchChange) bool {
+// reports says whether a change is the session's to be woken on, by --changes; holder is the session the
+// snapshot says holds the task, or "".
+func (w *workerWatch) reports(ch watchChange, holder string) bool {
 	switch w.opts.changes {
 	case watchChangesAll:
 		return true
@@ -552,23 +563,25 @@ func (w *workerWatch) reports(ch watchChange) bool {
 		return false
 	}
 	if w.roleNames[strings.ToLower(ch.Role)] {
-		return true
+		// A task another session already holds is that session's work, even in one of this session's roles.
+		return holder == "" || holder == w.opts.session
 	}
 	// A task queued for or assigned to a role sits with that role; one parked (AWAITING_COORDINATOR,
 	// ON_HOLD) sits with nobody, and a rejection of the session's own output that parked it is the
 	// session's to hear of.
-	return ch.YourOutput && ch.Status != "QUEUED" && ch.Status != "ASSIGNED"
+	return ch.YourOutput && ch.Status != watchStatusQueued && ch.Status != watchStatusAssigned
 }
 
 // answering keeps the questions the session is the one to answer: it holds the task as the answering
 // role, or, when no session of that role holds it, it is the newest to sign off on the task as that role.
 // When no session ever signed off as that role, or the newest one is closed (or its status cannot be
 // read), every session of the role is woken, as before. A task's hops, and the other session's status,
-// are read once a run per question, and only when the snapshot does not say the session holds the task.
+// are read when the question is first seen in a run, and again when a "not the session's" decision is
+// stale (decided), never when the snapshot says the session holds the task.
 func (w *workerWatch) answering(r watchReader, qs []watchQuestion) ([]watchQuestion, error) {
 	var unread []string
 	for _, q := range qs {
-		if _, ok := w.answerer[q.id()]; !ok && q.holder != w.opts.session && !contains(unread, q.taskUuid) {
+		if !w.decided(q) && q.holder != w.opts.session && !contains(unread, q.taskUuid) {
 			unread = append(unread, q.taskUuid)
 		}
 	}
@@ -588,8 +601,8 @@ func (w *workerWatch) answering(r watchReader, qs []watchQuestion) ([]watchQuest
 	}
 	out := []watchQuestion{}
 	for _, q := range qs {
-		mine, ok := w.answerer[q.id()]
-		if !ok {
+		mine := w.answerer[q.id()].mine
+		if !w.decided(q) {
 			mine = true
 			if q.holder != w.opts.session {
 				who, held := answererOf(details[q.taskUuid], q.AnsweringRole)
@@ -602,13 +615,35 @@ func (w *workerWatch) answering(r watchReader, qs []watchQuestion) ([]watchQuest
 					mine = !open
 				}
 			}
-			w.answerer[q.id()] = mine
+			w.answerer[q.id()] = watchAnswer{mine: mine, holder: q.holder, at: w.clk.now()}
 		}
 		if mine {
 			out = append(out, q)
 		}
 	}
 	return out, nil
+}
+
+// watchAnswer is a run's decision on whether the session answers a question: the snapshot's holder of the
+// task and the time it was decided on.
+type watchAnswer struct {
+	mine   bool
+	holder string
+	at     time.Time
+}
+
+// decided says whether the run's decision on the question stands. One that it is the session's stands
+// while the question does; one that it is not is taken again once the task's holder changes (the session
+// or another took it up) or watchRescopeEvery after it was made (the answering session may have closed).
+func (w *workerWatch) decided(q watchQuestion) bool {
+	a, ok := w.answerer[q.id()]
+	if !ok {
+		return false
+	}
+	if a.mine {
+		return true
+	}
+	return q.holder != w.opts.session && a.holder == q.holder && w.clk.now().Before(a.at.Add(watchRescopeEvery))
 }
 
 // answererOf is the session to answer a question to the role on the task: the session assigned the task
@@ -760,7 +795,7 @@ func changeOf(t map[string]interface{}, session string) *watchChange {
 		At: newest.raw, Reason: newest.reason, Documents: documentsSince(t, mine)}
 }
 
-// tookOutputOf says whether the newest hop end on the task before the instant is a pass by the session:
+// tookOutputOf says whether the newest hop end or reopen on the task before the instant is a pass by the session:
 // the hop that ended at the instant worked on the session's output.
 func tookOutputOf(t map[string]interface{}, session string, at time.Time) bool {
 	who, passed := "", false
@@ -777,6 +812,9 @@ func tookOutputOf(t map[string]interface{}, session string, at time.Time) bool {
 	}
 	for _, r := range mapsOf(t["returns"]) {
 		end(timeOf(r["returnedAt"]), str(r["session"]), false)
+	}
+	for _, r := range mapsOf(t["reopens"]) {
+		end(timeOf(r["at"]), "", false)
 	}
 	return seen && passed && who == session
 }
@@ -917,7 +955,7 @@ func questionsTo(snap []map[string]interface{}, roles map[string]bool, names map
 // holderOf is the session a snapshot entry says holds the task, or "".
 func holderOf(e map[string]interface{}) string {
 	h, _ := e["holder"].(map[string]interface{})
-	if str(h["kind"]) != "SESSION" {
+	if str(h["kind"]) != watchActorSession {
 		return ""
 	}
 	return str(h["uuid"])
