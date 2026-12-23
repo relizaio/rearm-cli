@@ -154,9 +154,12 @@ func RunMergeBoms(opts MergeBomsOptions, stdout, stderr io.Writer) int {
 		mergedBOM.Components = &hierComponents
 	} else {
 		// Default to FLAT when the structure is empty, "FLAT" or anything else
-		componentMap := foldFlatComponents(roots, rootInputs, allComponents, stderr)
+		folder := newFlatFolder(stderr)
+		componentMap := foldFlatComponents(folder, roots, rootInputs, allComponents)
 		flatComponents := mergeFlatComponents(componentMap)
 		mergedBOM.Components = &flatComponents
+		// Re-point only what the carry of nested components needs (no-op without a carrying fold)
+		allDependencies = folder.repointDependencies(allDependencies, flatComponents)
 	}
 
 	// 3.3 Dependencies: merge according to root component merge mode
@@ -196,9 +199,11 @@ func RunMergeBoms(opts MergeBomsOptions, stdout, stderr io.Writer) int {
 
 // foldFlatComponents keys every root, then every top-level component, by purl else bom-ref.
 // The first holder of a key in input order survives and a later holder folds into it; a root
-// is keyed before any component. It prints one line per root fold, per keyless root and per
-// keyless component.
-func foldFlatComponents(roots []*cdx.Component, rootInputs []int, allComponents []*cdx.Component, stderr io.Writer) map[string]*cdx.Component {
+// is keyed before any component. Each fold goes through folder.foldInto, which carries the folded
+// node's nested components. It prints one line per root fold, per keyless root and per keyless
+// component.
+func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs []int, allComponents []*cdx.Component) map[string]*cdx.Component {
+	stderr := folder.stderr
 	componentMap := make(map[string]*cdx.Component) // key: purl or bom-ref
 	rootInputOfKey := make(map[string]int)
 
@@ -216,9 +221,9 @@ func foldFlatComponents(roots []*cdx.Component, rootInputs []int, allComponents 
 		}
 		if existing, exists := componentMap[key]; exists {
 			fmt.Fprintf(stderr, "merge-boms: input %d root %q folds into root of input %d (key %q); "+
-				"fields outside the fold (supplier, description, nested components) are the survivor's\n",
+				"fields outside the fold (supplier, description) are the survivor's; nested components are carried\n",
 				rootInputs[i], root.BOMRef, rootInputOfKey[key], key)
-			mergeComponentMetadata(existing, root, key, stderr)
+			folder.foldInto(existing, root, key, false)
 		} else {
 			componentMap[key] = root
 			rootInputOfKey[key] = rootInputs[i]
@@ -230,8 +235,8 @@ func foldFlatComponents(roots []*cdx.Component, rootInputs []int, allComponents 
 		key := componentKey(comp)
 		if key != "" {
 			if existing, exists := componentMap[key]; exists {
-				// Merge metadata from duplicate component
-				mergeComponentMetadata(existing, comp, key, stderr)
+				// Fold the duplicate component, nested components included
+				folder.foldInto(existing, comp, key, false)
 			} else {
 				componentMap[key] = comp
 			}

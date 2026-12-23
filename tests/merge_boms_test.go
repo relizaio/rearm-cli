@@ -335,7 +335,7 @@ func t2Inputs(t *testing.T, secondRef string) []string {
 		mergeBomDoc(t, third, listing))
 }
 
-const t2FoldLine = `merge-boms: input 1 root "app" folds into root of input 0 (key "pkg:generic/app@1.0.0"); fields outside the fold (supplier, description, nested components) are the survivor's` + "\n"
+const t2FoldLine = `merge-boms: input 1 root "app" folds into root of input 0 (key "pkg:generic/app@1.0.0"); fields outside the fold (supplier, description) are the survivor's; nested components are carried` + "\n"
 const t2DropLine = `merge-boms: component "pkg:generic/app@1.0.0": licences dropped beside the kept list: [expression:"BSD-3-Clause OR MIT"] (kept: [id:"MIT"])` + "\n"
 
 // T-2: a same-key root folds into the first; it no longer replaces it.
@@ -393,7 +393,7 @@ func TestMergeBomsRootFoldDifferentBomRefNotRepointed(t *testing.T) {
 	if got, want := mergedRootDependsOn(t, doc), []string{"app", "app-2"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("merged root dependsOn %v, want %v", got, want)
 	}
-	wantFold := `merge-boms: input 1 root "app-2" folds into root of input 0 (key "pkg:generic/app@1.0.0"); fields outside the fold (supplier, description, nested components) are the survivor's` + "\n"
+	wantFold := `merge-boms: input 1 root "app-2" folds into root of input 0 (key "pkg:generic/app@1.0.0"); fields outside the fold (supplier, description) are the survivor's; nested components are carried` + "\n"
 	if run.stderr != wantFold+t2DropLine {
 		t.Errorf("stderr %q, want %q", run.stderr, wantFold+t2DropLine)
 	}
@@ -539,6 +539,49 @@ func TestMergeBomsHierarchicalGolden(t *testing.T) {
 	}
 	if got, want := blankSerial([]byte(run.stdout)), blankSerial(golden); !bytes.Equal(got, want) {
 		t.Errorf("output differs from the golden:\n got %s\nwant %s", got, want)
+	}
+}
+
+// FDAW-436 T-12: documents with no carrying fold are unchanged byte for byte. The
+// merge_boms/flat-*.golden.json files were recorded from the rearm-cli 2026-12-fda-workflow-2
+// head before the carry rule (1537e624) with
+// `go run . bomutils merge-boms --structure FLAT --name merged --version 1.0.0
+// --root-component-merge-mode <mode> --input-files <inputs> --outfile <golden>`:
+// hier-a and hier-b in both orders and each merged with itself, a plain fold of two bom-refs
+// with nothing nested (carry-plain-a, carry-plain-b) in both orders, and T-9's A-first and
+// A-alone inputs (carry-repeats-a, carry-repeats-b), each under both root modes.
+func TestMergeBomsFlatNoCarryGolden(t *testing.T) {
+	cases := map[string][]string{
+		"hier-ab":    {"hier-a", "hier-b"},
+		"hier-ba":    {"hier-b", "hier-a"},
+		"hier-aa":    {"hier-a", "hier-a"},
+		"hier-bb":    {"hier-b", "hier-b"},
+		"plain-ab":   {"carry-plain-a", "carry-plain-b"},
+		"plain-ba":   {"carry-plain-b", "carry-plain-a"},
+		"repeats-ab": {"carry-repeats-a", "carry-repeats-b"},
+		"repeats-a":  {"carry-repeats-a"},
+	}
+	modes := map[string]string{"preserve": "PRESERVE_UNDER_NEW_ROOT", "flatten": "FLATTEN_UNDER_NEW_ROOT"}
+	for name, inputs := range cases {
+		for short, mode := range modes {
+			t.Run(name+"-"+short, func(t *testing.T) {
+				paths := make([]string, len(inputs))
+				for i, in := range inputs {
+					paths[i] = filepath.Join(mergeBomsFixtures, in+".cdx.json")
+				}
+				run := runMergeBoms(cmd.MergeBomsOptions{InputFiles: paths, RootComponentMode: mode})
+				if run.code != 0 {
+					t.Fatalf("exit %d, stderr %q", run.code, run.stderr)
+				}
+				golden, err := os.ReadFile(filepath.Join(mergeBomsFixtures, "flat-"+name+"-"+short+".golden.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := blankSerial([]byte(run.stdout)), blankSerial(golden); !bytes.Equal(got, want) {
+					t.Errorf("output differs from the golden:\n got %s\nwant %s", got, want)
+				}
+			})
+		}
 	}
 }
 
