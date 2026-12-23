@@ -1,0 +1,31 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "rb",
+      "name": "rb",
+      "version": "1.0.0",
+      "purl": "pkg:generic/rb@1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "d",
+      "name": "d",
+      "version": "1",
+      "purl": "pkg:npm/d@1"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "rb",
+      "dependsOn": [
+        "d"
+      ]
+    }
+  ]
+}
