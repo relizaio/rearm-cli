@@ -18,6 +18,7 @@ package cmd
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -807,6 +808,11 @@ func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		// cobra has already printed "Error: <err>" and the usage to stderr; stdout carries only a
 		// command's output (a document piped on, task SCORE-24)
+		var le localRefusalError
+		if errors.As(err, &le) {
+			// a command whose local refusals all exit 2 (syncgithubproperties, task CPROP-17)
+			os.Exit(2)
+		}
 		os.Exit(1)
 	}
 }
@@ -1082,6 +1088,12 @@ func bindFlags(cmd *cobra.Command, v *viper.Viper) {
 		// config file may turn off the import check of every pipeline at once (task SAFE-16, design
 		// SAFE-9 d14)
 		if f.Name == allowImportFailureFlag {
+			return
+		}
+		// a flag carrying this annotation is read only from the command line too: the flags of
+		// syncgithubproperties (task CPROP-17, design CPROP-4 D3); matched on the flag object, never by
+		// name, so another command's flag of the same name stays bound
+		if _, ok := f.Annotations[commandLineOnlyAnnotation]; ok {
 			return
 		}
 		// Environment variables can't have dashes in them, so bind them to their equivalent
