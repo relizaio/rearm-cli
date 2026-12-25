@@ -392,6 +392,17 @@ var addreleaseCmd = &cobra.Command{
 			fmt.Println("Using ReARM at", rearmUri)
 		}
 
+		// strict, before the release is built (FDAW-158 3.5): an unknown key or a wrong type stops here
+		var gudidRecordBody map[string]interface{}
+		if len(gudidRecord) > 0 {
+			gr, err := gudidRecordInput(gudidRecord)
+			if err != nil {
+				fmt.Println("Error parsing --gudid-record JSON: " + err.Error())
+				os.Exit(1)
+			}
+			gudidRecordBody = gr
+		}
+
 		resolveCommitsInput()
 		locationMap := make(map[string][]string)
 		filesMap := make(map[string]interface{})
@@ -504,12 +515,7 @@ var addreleaseCmd = &cobra.Command{
 			}
 		}
 		if len(gudidRecord) > 0 {
-			var gr map[string]interface{}
-			if err := json.Unmarshal([]byte(gudidRecord), &gr); err != nil {
-				fmt.Println("Error parsing --gudid-record JSON: " + err.Error())
-				os.Exit(1)
-			}
-			body["gudidRecord"] = gr
+			body["gudidRecord"] = gudidRecordBody
 		}
 		if len(gudidStatus) > 0 {
 			body["gudidStatus"] = strings.ToUpper(gudidStatus)
