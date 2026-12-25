@@ -122,6 +122,10 @@ func runSpecApply(kind string) {
 		fail(err.Error())
 	}
 	switch f.(type) {
+	case *catalog.CatalogFile:
+		if kind != "CATALOG" {
+			fail(specFile + " is a catalog file; apply it with `rearm catalog apply`")
+		}
 	case *catalog.BoardFile:
 		if kind != "BOARD" {
 			fail(specFile + " is a board file; apply it with `rearm agent board apply`")

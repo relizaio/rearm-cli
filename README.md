@@ -680,6 +680,38 @@ docker run --rm registry.relizahub.com/library/rearm-cli    \
     --perspective 4b272da8-2fea-4f13-a6a4-8e6e746c6e86
 ```
 
+## 6a. Use Case: Medical device setup as code
+
+The Medical device setup of a component or product (device class, issuing agency, UDI-bearing, the GUDID defaults, the device support window and, on a product with ReARM Pro, the FDA premarket answer with its SBOM recipe) can be kept in a CATALOG file next to your code and applied with the CLI, or set with flags. The file needs an API key with CONFIGURATION_WRITE on the organization; the FDA premarket answer also needs the gates the Medical device tab needs.
+
+Example file (`catalog.yaml`):
+
+```yaml
+# yaml-language-server: $schema=https://docs.rearmhq.com/schemas/declarative/catalog.v1.schema.json
+kind: CATALOG
+version: 1
+components:
+  - name: Infusion Pump
+    type: PRODUCT
+    deviceClass: MEDICAL_UNTRACKED
+    medicalDevice:
+      issuingAgency: GS1
+      udiBearing: true
+      gudidDefaults: { brandName: Acme Pump, companyName: Acme Medical, gmdnCode: "12345" }
+      deviceSupportWindow: { eos: "2034-12-31", eol: "2031-06-30" }
+      fdaPremarket: ENABLED
+```
+
+Commands:
+
+- `rearm catalog apply -f catalog.yaml [--dry-run] [--no-source]` - applies a CATALOG file. The file is decoded strictly first: a key the file format does not have (a misspelt `issuingAgncy:`, say) prints the error and exits 1, and nothing is sent. Each entry applies on its own; an entry that fails is one ERROR line, and the command exits 1 when the result holds an error, dry run or not.
+- `rearm catalog export [--component <name> ...] [-o catalog.yaml]` - writes the CATALOG file, `medicalDevice` included, so it applies again unchanged.
+- `rearm medicaldevice set --component <name> [flags]` - sets the setup of one component or product through a one-entry, non-authoritative CATALOG apply. Flags: `--type COMPONENT|PRODUCT` (create the component when it does not exist), `--device-class NONE|MEDICAL_UNTRACKED|MEDICAL_TRACKED`, `--issuing-agency GS1|HIBCC|ICCBBA`, `--udi-bearing=true|false`, `--brand-name`, `--company-name`, `--gmdn-code`, `--end-of-support YYYY-MM-DD`, `--end-of-life YYYY-MM-DD`, `--clear-support-window`, `--fda-premarket ENABLED|DISABLED`, `--sbom-recipe <name>`, `--dry-run`. The profile is declared whole, so the command first exports the entry and fills every profile field you do not pass from it: `--gmdn-code X` alone changes only the GMDN code. An FDA premarket answer equal to the stored one changes nothing; to complete pending organization steps, use the Medical device tab.
+- `rearm spec schema --kind CATALOG` - prints the JSON Schema of the file, the one published at the `$id` URL above.
+- `rearm createcomponent ... --device-class MEDICAL_UNTRACKED --issuing-agency GS1 --udi-bearing=true --brand-name <b> --company-name <c> --gmdn-code <g>` - creates a component with its device class and medical profile. The profile flags need `--device-class MEDICAL_UNTRACKED` or `MEDICAL_TRACKED`. The device support window and the FDA premarket answer are set with `rearm medicaldevice set` or a CATALOG file.
+
+`addrelease --gudid-record` is decoded strictly too: an unknown key or a wrong type prints `Error parsing --gudid-record JSON: ...` and exits 1 before the release is built.
+
 ## 7. Use Case: Synchronize Live Git Branches with ReARM
 
 Sends a list of Live Git branches to ReARM. Non-live branches present on ReARM will be archived.
