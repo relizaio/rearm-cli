@@ -40,6 +40,7 @@ In API-key mode the CLI keeps the exchanged access token in `~/.rearm.env.tokens
 5. [Persist ReARM Credentials in a Config File](#5-use-case-persist-rearm-credentials-in-a-config-file)
 6. [Create New Component in ReARM](#6-use-case-create-new-component-in-rearm)
 7. [Synchronize Live Git Branches with ReARM](#7-use-case-synchronize-live-git-branches-with-rearm)
+    1. [Synchronize GitHub Custom Properties with ReARM](#7a-use-case-synchronize-github-custom-properties-with-rearm)
 8. [Add Outbound Deliverables to Release](#8-use-case-add-outbound-deliverables-to-release)
 9. [xBOM Utilities](docs/bomutils.md)
     1. [Fix incorrect OCI purl generated via cdxgen](docs/bomutils.md#91-fix-incorrect-oci-purl-generated-via-cdxgen)
@@ -713,6 +714,72 @@ Flags stand for:
 - **--repo-path** - Repository path for monorepo components (optional, use with vcsuri when multiple components share one repository).
 - **--livebranches** - base64'd list of git branches, for local branches use `git branch --format=\"%(refname)\" | base64 -w 0` to obtain, for remote branches use `git branch -r --format=\"%(refname)\" | base64 -w 0`. Choose between local and remote branches based on your CI context. Mutually exclusive with *--livebranchesfile*.
 - **--livebranchesfile** - path to a file containing the same base64-encoded live branches payload as *--livebranches*. Useful for repositories with many branches where the shell's maximum argument length would be exceeded. Mutually exclusive with *--livebranches*. Example: `git branch -r --format="%(refname)" | base64 -w 0 > branches.b64` then `--livebranchesfile branches.b64`.
+
+
+## 7a. Use Case: Synchronize GitHub Custom Properties with ReARM
+
+`rearm syncgithubproperties` reads the custom property values of every repository of one GitHub organization
+(`GET /orgs/{org}/properties/values`) and replaces each registered repository's ORG_SYNC property set in ReARM, which
+property patterns read. Run it from one scheduled job per GitHub organization.
+
+What it does, in order:
+1. reads every page of the organization's property values from GitHub; any failure of the read sends nothing to ReARM;
+2. sends every repository of the read as a dry run, in pages of 50, and lists the repositories that hold an ORG_SYNC
+   set in ReARM but were not in the read;
+3. applies the mass-clear guard to the whole run (below);
+4. sends the same pages for real, unless `--dry-run` is given.
+
+A repository with no property value is sent with none, which clears its ORG_SYNC set. A repository in GitHub that is
+not registered in ReARM is reported and nothing is created. A repository that holds an ORG_SYNC set in ReARM and is
+missing from the read (deleted, renamed, transferred, or not visible to the token) is never changed: it is listed so an
+organization admin can clear it in ReARM.
+
+**The GitHub token** is read from the environment variable `GITHUB_TOKEN` only, never from a flag or a config file. A
+fine-grained token needs the organization permission **Custom properties: read** and nothing else. The token is sent
+only to the origin of `--github-api-url`, over https, and no redirect is followed.
+
+**The ReARM key** needs organization-wide write: an ORGANIZATION_RW key, or a FREEFORM or USER key with READ_WRITE or
+ADMIN on the organization. A GitHub Actions identity (`--auth github-oidc`) is refused. Keep that key to this one sync
+job: anything that holds it writes the ORG_SYNC source that property patterns trust.
+
+**The guard.** A run that would clear more than 10 ORG_SYNC sets, or more than 20% of the organization's, is refused
+before anything is written, and so is an `--include-key` that matches no property of the read. `--allow-mass-clear`
+sends it anyway. The guard counts the whole run, not each page; ReARM checks each page again.
+
+**Run it from a private repository.** The output lists every repository with its properties, and the would-clear and
+not-in-the-read lines name repositories. Run the job from a private repository whose run logs only the organization's
+admins can read, never from a public one.
+
+Flags (read from the command line only, never from the environment or a config file):
+- **--github-org** - the GitHub organization (required).
+- **--include-key** - send only the properties whose name matches this glob (repeatable, case-sensitive; default every property). Use it when a repository has more properties than ReARM accepts (200 entries, 100 keys).
+- **--dry-run** - write nothing and print what would change; exits as the real run would.
+- **--allow-mass-clear** - override the guard and the `--include-key` check.
+- **--github-url** - the GitHub web URL the repository URIs are built from (default `https://github.com`); never contacted. On GitHub Enterprise Server pass `$GITHUB_SERVER_URL`.
+- **--github-api-url** - the GitHub API URL, https only (default `https://api.github.com` for github.com, otherwise `<github-url>/api/v3`). On GitHub Enterprise Server pass `$GITHUB_API_URL`; for GHE.com data residency `https://api.<subdomain>.ghe.com`. A server whose certificate is not from a public CA is trusted the way every Go program trusts it, through `SSL_CERT_FILE` or `SSL_CERT_DIR`.
+
+Dry-run example:
+
+```bash
+GITHUB_TOKEN=github_pat_... rearm syncgithubproperties \
+    -u https://rearm.example.com \
+    -i organization_wide_rw_api_id \
+    -k organization_wide_rw_api_key \
+    --github-org myorg \
+    --dry-run
+```
+
+stdout carries one JSON document: the organization, `observedAt`, the result (`OK`, `REFUSED_ENTRIES`,
+`MASS_CLEAR_REFUSED` or `FAILED`), the counts, `clearedSets`, `organizationSets`, one entry per repository with its
+properties and outcome (`CHANGED`, `UNCHANGED`, `SKIPPED_NOT_REGISTERED`, `REFUSED` or `NOT_SENT`), and
+`unlistedVcsUris`. Every human line goes to stderr, prefixed `syncgithubproperties: `.
+
+Exit codes:
+- **0** - every repository was changed, unchanged or is not registered in ReARM;
+- **1** - a GitHub or ReARM error, a ReARM server too old for the org-wide sync, or a repository refused or not sent (a
+  failed real page leaves the earlier pages written; running again is safe);
+- **2** - the run was refused before anything was sent (a flag, the token, the auth mode, the guard or the
+  `--include-key` check).
 
 
 ## 8. Use Case: Add Outbound Deliverables to Release
