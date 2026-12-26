@@ -41,6 +41,7 @@ In API-key mode the CLI keeps the exchanged access token in `~/.rearm.env.tokens
 6. [Create New Component in ReARM](#6-use-case-create-new-component-in-rearm)
 7. [Synchronize Live Git Branches with ReARM](#7-use-case-synchronize-live-git-branches-with-rearm)
     1. [Synchronize GitHub Custom Properties with ReARM](#7a-use-case-synchronize-github-custom-properties-with-rearm)
+    2. [Set Repository Properties from CI](#7b-use-case-set-repository-properties-from-ci)
 8. [Add Outbound Deliverables to Release](#8-use-case-add-outbound-deliverables-to-release)
 9. [xBOM Utilities](docs/bomutils.md)
     1. [Fix incorrect OCI purl generated via cdxgen](docs/bomutils.md#91-fix-incorrect-oci-purl-generated-via-cdxgen)
@@ -780,6 +781,118 @@ Exit codes:
   failed real page leaves the earlier pages written; running again is safe);
 - **2** - the run was refused before anything was sent (a flag, the token, the auth mode, the guard or the
   `--include-key` check).
+
+
+## 7b. Use Case: Set Repository Properties from CI
+
+`rearm setproperties` replaces the CI property set of one VCS repository in ReARM, from that repository's own pipeline
+(Azure DevOps, or a GitHub organization that prefers per-repository writes to the org-wide sync of 7a). Every
+component of the repository gets the properties, and property patterns read them. One run sends one call.
+
+**The target** is exactly one of `--vcsuri <uri>` and `--component <uuid>`. ReARM matches the uri; with `--component`
+the component's repository is written. `--component` takes a component UUID only, never a name. For a uri that two
+repositories match, use `--component`.
+
+**The properties** come from `--property key=value` (repeatable; the value is everything after the first `=`, commas
+and further `=` included), or from a file with `--propertiesfile <path>` and `--propertiesformat`, never both:
+- `github-rest` - the answer of `GET /repos/{owner}/{repo}/properties/values`, an array of
+  `{"property_name": ..., "value": ...}`;
+- `github-event` - the object `github.event.repository.custom_properties` of a GitHub Actions event (that object
+  alone, not the whole event file).
+
+A string value gives one property, an array one property per element, and a null value or an empty array none. The
+format comes only from the flag. A file is read whole before anything is sent: a regular file of at most 1 MiB, UTF-8,
+exactly one JSON value. A file that holds `null` (what `toJSON` gives on an event without the object), a GitHub error
+answer, a member or property name twice, or a value that is not a string, null or an array of strings is refused, and
+nothing is sent: a failed read never turns into an empty set.
+
+**Prefer github-rest.** A github-event file is the snapshot of the event that started the run, and GitHub replays it
+unchanged when a run is re-run, so an old set would be written as new. Use github-event only on a run's first attempt.
+On a re-run (`GITHUB_RUN_ATTEMPT` above 1) github-event without `--observedat` is refused; use github-rest there, which
+reads the properties now. A re-run's own clock is never a correct `--observedat`: the event carries no time, and a
+re-run's clock would stamp the old set as fresh again.
+
+**The filter.** `--include-key <glob>` (repeatable, case-sensitive) keeps only the properties whose name matches. A
+glob that matches no property of the input prints a warning line and the run goes on, so a repository that lost its
+last value can still be cleared; check the warning for typos.
+
+**An empty set** is refused unless `--allow-empty` is given, which clears the repository's set; `--allow-empty` with no
+`--property` and no file clears it too.
+
+**observedAt** is when the properties were observed at their source: `--observedat` (RFC 3339, any offset), or by
+default the runner's clock when the command starts. ReARM refuses a time more than 5 minutes ahead of its own, and a
+time older than the stored set as stale. A runner whose clock is off gets those refusals: synchronize its clock, or pass
+`--observedat`.
+
+**The credential** needs write on every component of the repository: an ORGANIZATION_RW key, a COMPONENT key only when
+its component is the repository's only one, or a FREEFORM, USER or federated identity with write on each; a repository
+with no component takes organization-wide write. Give the API key secret in the environment variable `REARM_APIKEY`
+(or `REARM_API_KEY`) or a config file, never with `-k`/`--apikey`: this command refuses a key secret on its command
+line, which process lists and CI logs show. The key id may be given with `-i`. A GitHub Actions identity
+(`--auth github-oidc`) needs no secret.
+
+**The source** is decided by ReARM and never taken from the command: CI_FEDERATED only for a GitHub Actions identity
+that writes its own repository, admitted by a trust rule granting READ_WRITE or more, from the base branch of every
+component, outside a pull_request event; CI_KEY for every other write. After a github-oidc write stored as CI_KEY a
+line says why.
+
+**Values are printed.** The properties sent appear in the JSON on stdout. Never pass a secret (an Azure DevOps secret
+variable, for example) as a property.
+
+Flags (read from the command line only, never from the environment or a config file):
+- **--vcsuri** - URI of the VCS repository (or `--component`).
+- **--component** - UUID of a component whose repository is written (or `--vcsuri`).
+- **--property** - a property as `key=value` (repeatable).
+- **--propertiesfile** - a file in the shape `--propertiesformat` names.
+- **--propertiesformat** - `github-rest` or `github-event`.
+- **--include-key** - send only the properties whose name matches this glob (repeatable; default every property).
+- **--allow-empty** - send an empty set, which clears the repository's set.
+- **--observedat** - when the properties were observed at their source, RFC 3339 (default now).
+
+GitHub Actions example (reads the properties with the REST API into a github-rest file):
+
+```yaml
+- name: Send the repository's custom properties to ReARM
+  env:
+    GH_TOKEN: ${{ github.token }}
+    REARM_APIKEYID: ${{ secrets.REARM_API_ID }}
+    REARM_APIKEY: ${{ secrets.REARM_API_KEY }}
+  run: |
+    curl --fail --silent --show-error \
+      -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+      "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/properties/values" > properties.json
+    rearm setproperties -u https://rearm.example.com \
+      --vcsuri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+      --propertiesfile properties.json --propertiesformat github-rest \
+      --allow-empty
+```
+
+`--allow-empty` is given here because the read succeeded (`curl --fail` stops the step otherwise), so an empty answer
+means the repository has no property left and its set should be cleared.
+
+Azure Pipelines example (pipeline variables as properties):
+
+```yaml
+- script: |
+    rearm setproperties -u https://rearm.example.com \
+      --vcsuri "$(Build.Repository.Uri)" \
+      --property "team=$(TEAM)" --property "tier=$(TIER)"
+  displayName: Send the repository's properties to ReARM
+  env:
+    REARM_APIKEYID: $(REARM_API_ID)
+    REARM_APIKEY: $(REARM_API_KEY)
+```
+
+stdout carries one JSON document, printed whenever the call was sent: `vcsUri`, `component`, `observedAt`,
+`includeKeys`, `allowEmpty`, the `properties` sent, `result` (`OK` or `FAILED`), `error`, and ReARM's `outcome`
+(`CHANGED` or `UNCHANGED`), `source` and `repositoryUri`. Every human line goes to stderr, prefixed `setproperties: `.
+
+Exit codes:
+- **0** - the set was written (changed or unchanged);
+- **1** - ReARM refused the write (not authorized, stale, a cap, a server too old for this command) or could not be
+  reached; after a transport error the write may or may not have happened, and running again is safe;
+- **2** - the command was refused before anything was sent (a flag, the key secret on the command line, the file, an
+  empty set without `--allow-empty`, github-event on a re-run).
 
 
 ## 8. Use Case: Add Outbound Deliverables to Release
