@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -161,6 +162,11 @@ func TestMassClearExceeded(t *testing.T) {
 			t.Errorf("massClearExceeded(%d, %d) = %v, want %v", c.c, c.s, got, c.want)
 		}
 	}
+	// M-4 kill: the 20% line itself, with cleared at or under 10 so only the percentage clause can
+	// decide (10/48 = 20.83%, over 20%; 10/50 = 20.00%, not over, already in the table above)
+	if !massClearExceeded(10, 48) {
+		t.Error("massClearExceeded(10, 48) = false, want true (10 of 48 is over 20%)")
+	}
 }
 
 // T-409
@@ -191,6 +197,10 @@ func TestSafeText(t *testing.T) {
 	want := "a?b?c?d?" + strings.Repeat("x", 292)
 	if got := safeText(in); got != want {
 		t.Fatalf("got %q (%d)", got, len(got))
+	}
+	// M-12 kill: 0x7f (DEL) is outside the printable range 0x20-0x7e and must become "?"
+	if got := safeText("a\x7fb"); got != "a?b" {
+		t.Fatalf("DEL not masked: got %q", got)
 	}
 }
 
@@ -234,6 +244,30 @@ func TestDistinctVcsUris(t *testing.T) {
 	}
 	if got := distinctVcsUris([]syncEntry{e("acme/widget", "github.com/acme/widget"), e("acme/widget2", "github.com/acme/widget2")}); got != "" {
 		t.Fatalf("distinct uris refused: %q", got)
+	}
+}
+
+// M-19 kill: sameOrigin folds host case (GitHub hosts are not case-sensitive in a next link), but
+// still requires the same scheme and port.
+func TestSameOriginHostCaseFold(t *testing.T) {
+	a, _ := url.Parse("https://api.github.com/orgs/acme/properties/values")
+	cases := []struct {
+		b    string
+		want bool
+	}{
+		{"https://API.GitHub.Com/orgs/acme/properties/values?page=2", true},
+		{"https://api.github.com:443/orgs/acme/properties/values?page=2", true},
+		{"https://api.github.com:8443/orgs/acme/properties/values?page=2", false},
+		{"http://api.github.com/orgs/acme/properties/values?page=2", false},
+	}
+	for _, c := range cases {
+		b, err := url.Parse(c.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sameOrigin(a, b); got != c.want {
+			t.Errorf("sameOrigin(%q, %q) = %v, want %v", a, c.b, got, c.want)
+		}
 	}
 }
 

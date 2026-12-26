@@ -99,6 +99,15 @@ func TestGithubReadFailures(t *testing.T) {
 		cause func(gh *fakeGitHub) string
 	}{
 		{"500", ghAnswer{status: 500, body: "oops"}, func(*fakeGitHub) string { return "status 500" }},
+		// M-25 kill: 400 is not a redirect status (the redirect range is 300-399)
+		{"400", ghAnswer{status: 400, body: "bad"}, func(*fakeGitHub) string { return "status 400" }},
+		// M-27 kill: x-ratelimit-reset of "0" is not a usable epoch second; the Retry-After fallback is used
+		{"403 rate reset 0", ghAnswer{status: 403, headers: map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "0", "Retry-After": "5"}, body: ""},
+			func(*fakeGitHub) string { return "rate limited until 2026-12-24T12:00:05Z" }},
+		// M-28 kill: a body of exactly githubMaxBodyBytes is not "over 16 MiB" (it is valid JSON, an
+		// object padded to the exact byte count, so a correct read falls through to "not an array";
+		// the off-by-one mutant would instead report "over 16 MiB")
+		{"exactly 16 MiB", ghAnswer{body: "{" + strings.Repeat(" ", githubMaxBodyBytes-2) + "}"}, func(*fakeGitHub) string { return "not the expected list (the body is not an array)" }},
 		{"401", ghAnswer{status: 401, body: `{"message":"Bad credentials"}`}, func(*fakeGitHub) string { return "token not valid (401): Bad credentials" }},
 		{"403 message", ghAnswer{status: 403, body: `{"message":"Resource not accessible by personal access token"}`},
 			func(*fakeGitHub) string {

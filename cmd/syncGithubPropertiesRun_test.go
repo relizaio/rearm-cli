@@ -748,6 +748,17 @@ func TestSyncListingPassFailures(t *testing.T) {
 				return res, nil, true
 			}
 		}, listFail(2, "the cursor did not advance")},
+		// M-34 kill: two equal adjacent uris in one answer are not strictly ascending
+		{"duplicate adjacent uris", func(rf *fakeReARM) func(int, recordedBatch) (*batchResult, error, bool) {
+			return func(n int, in recordedBatch) (*batchResult, error, bool) {
+				if !*in.Complete {
+					return nil, nil, false
+				}
+				res := rf.answer(in)
+				res.UnlistedVcsUris, res.UnlistedMore = []string{"github.com/acme/a", "github.com/acme/a"}, false
+				return res, nil, true
+			}
+		}, listFail(1, "the answer is not in byte order")},
 	}
 	for _, c := range cases {
 		gh, rf := defaultWorld(t)
