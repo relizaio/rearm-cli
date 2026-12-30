@@ -768,6 +768,8 @@ coordinator never asks. A server without the query, or a failure of it, fails no
 --prompt-version and --full-prompt are for a worker; --coordinator reads no prompt
 and ignores them.`,
 	Run: func(cmd *cobra.Command, args []string) {
+		// a failed poll is repeated at the next interval; set before boardArg, which can be the first call
+		repeatsFailedCalls = true
 		if traced(os.Getenv("SHELLOPTS")) {
 			fmt.Fprintln(os.Stderr, "do not trace this command: credentials are in the environment")
 			os.Exit(waitExitError)
