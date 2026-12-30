@@ -445,13 +445,21 @@ var addODeliverableCmd = &cobra.Command{
 var createComponentCmd = &cobra.Command{
 	Use:   "createcomponent",
 	Short: "Create new component",
-	Long:  `This CLI command would connect to ReARM which would create a new component `,
+	Long: `This CLI command would connect to ReARM which would create a new component.
+
+The medical flags (--device-class, --issuing-agency, --udi-bearing, --brand-name, --company-name,
+--gmdn-code) set the component's device class and medical profile; the profile flags need
+--device-class MEDICAL_UNTRACKED or MEDICAL_TRACKED. The device support window and the FDA
+premarket answer are set with ` + "`rearm medicaldevice set`" + ` or a CATALOG file.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if debug == "true" {
 			fmt.Println("Using ReARM at", rearmUri)
 		}
 
 		body := map[string]interface{}{"name": componentName}
+		if err := createComponentMedical(body, cmd.Flags()); err != nil {
+			fail(err.Error())
+		}
 		if len(componentType) > 0 {
 			body["type"] = strings.ToUpper(componentType)
 			if strings.ToUpper(componentType) == "PRODUCT" {
