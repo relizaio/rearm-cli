@@ -276,8 +276,8 @@ func TestSetPropsRunErrorObject(t *testing.T) {
 	}
 }
 
-// writeTemp writes bytes to a file under t.TempDir().
-func writeTemp(t *testing.T, name string, b []byte) string {
+// spWriteTemp writes bytes to a file under t.TempDir().
+func spWriteTemp(t *testing.T, name string, b []byte) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(p, b, 0o600); err != nil {
@@ -296,7 +296,7 @@ func TestSetPropsRunHostileWords(t *testing.T) {
 	if d := w.doc(t); w.exit != 0 || d.Source == nil || *d.Source != rearm.PropertySourceCiKey {
 		t.Errorf("%s", w)
 	}
-	f := writeTemp(t, "e.json", []byte(`{"a":"null","b":null}`))
+	f := spWriteTemp(t, "e.json", []byte(`{"a":"null","b":null}`))
 	w = runSP(t, "--vcsuri", acme, "--propertiesfile", f, "--propertiesformat", "github-event")
 	compareInputs(t, "null string", w.recorded, wantInput(sptr(acme), nil, spProps("a", "null"), setPropsTestObservedAt, nil))
 }
@@ -313,7 +313,7 @@ func spAssertASCII(t *testing.T, label, s string) {
 
 // T-1019
 func TestSetPropsRunControlCharacters(t *testing.T) {
-	f := writeTemp(t, "e.json", []byte(`{"a":"x\u0000y","b":"\u001b[2J","c":"caf\u00e9"}`))
+	f := spWriteTemp(t, "e.json", []byte(`{"a":"x\u0000y","b":"\u001b[2J","c":"caf\u00e9"}`))
 	charset := "properties[0]: the value may hold only printable ASCII characters (space to tilde)"
 	w := (&spWorld{args: []string{"--vcsuri", acme, "--propertiesfile", f, "--propertiesformat", "github-event"},
 		replies: []spReply{gqlRefusal(charset)}}).run(t)
@@ -348,7 +348,7 @@ func TestSetPropsRunCapHint(t *testing.T) {
 		values = append(values, fmt.Sprintf("v%03d", i))
 	}
 	b, _ := json.Marshal(map[string][]string{"lang": values})
-	f := writeTemp(t, "e.json", b)
+	f := spWriteTemp(t, "e.json", b)
 	cells := []struct{ msg, line string }{
 		{"properties: more than 200 entries", "ReARM refused the write: properties: more than 200 entries; send fewer keys with --include-key; nothing was written"},
 		{"properties: more than 100 different keys", "ReARM refused the write: properties: more than 100 different keys; send fewer keys with --include-key; nothing was written"},
@@ -492,8 +492,8 @@ func TestSetPropsRunObservedAtFlag(t *testing.T) {
 func TestSetPropsRunBoundedNames(t *testing.T) {
 	long := strings.Repeat("a", 1000)
 	a75 := strings.Repeat("a", 75)
-	f1 := writeTemp(t, "n.json", []byte(`{"`+long+`":5}`))
-	f2 := writeTemp(t, "d.json", []byte(`{"`+long+`":"x","`+long+`":"y"}`))
+	f1 := spWriteTemp(t, "n.json", []byte(`{"`+long+`":5}`))
+	f2 := spWriteTemp(t, "d.json", []byte(`{"`+long+`":"x","`+long+`":"y"}`))
 	cells := []struct {
 		args []string
 		want []string
@@ -617,8 +617,8 @@ func TestSetPropsRunLocalRefusals(t *testing.T) {
 		{"bad observedat", []string{"--vcsuri", acme, "--property", "a=1", "--observedat", "yesterday"}, false, "--observedat must be an RFC 3339 time such as 2026-12-26T12:00:00Z"},
 		{"file missing", []string{"--vcsuri", acme, "--propertiesfile", filepath.Join(t.TempDir(), "none.json"), "--propertiesformat", "github-rest"}, false, "cannot read --propertiesfile: it does not exist; nothing was sent"},
 		{"file a directory", []string{"--vcsuri", acme, "--propertiesfile", t.TempDir(), "--propertiesformat", "github-rest"}, false, "--propertiesfile is not a regular file; nothing was sent"},
-		{"file not UTF-8", []string{"--vcsuri", acme, "--propertiesfile", writeTemp(t, "ff.json", []byte("[\"\xff\"]")), "--propertiesformat", "github-rest"}, false, "--propertiesfile is not UTF-8 text; nothing was sent"},
-		{"file too large", []string{"--vcsuri", acme, "--propertiesfile", writeTemp(t, "big.json", bytes.Repeat([]byte(" "), propsFileMaxBytes+1)), "--propertiesformat", "github-rest"}, false, "--propertiesfile is larger than 1 MiB; nothing was sent"},
+		{"file not UTF-8", []string{"--vcsuri", acme, "--propertiesfile", spWriteTemp(t, "ff.json", []byte("[\"\xff\"]")), "--propertiesformat", "github-rest"}, false, "--propertiesfile is not UTF-8 text; nothing was sent"},
+		{"file too large", []string{"--vcsuri", acme, "--propertiesfile", spWriteTemp(t, "big.json", bytes.Repeat([]byte(" "), propsFileMaxBytes+1)), "--propertiesformat", "github-rest"}, false, "--propertiesfile is larger than 1 MiB; nothing was sent"},
 		{"order: positional first", []string{"--vcsuri", acme, "--component", "0b8f5c2e-1d2a-4c3b-9e4f-5a6b7c8d9e0f", "extra"}, false, "takes no arguments"},
 		{"order: target before observedat", []string{"--vcsuri", acme, "--component", "0b8f5c2e-1d2a-4c3b-9e4f-5a6b7c8d9e0f", "--property", "a=1", "--observedat", "yesterday"}, false, "give --vcsuri or --component, not both"},
 	}
