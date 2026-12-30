@@ -155,8 +155,12 @@ func RunMergeBoms(opts MergeBomsOptions, stdout, stderr io.Writer) int {
 	} else {
 		// Default to FLAT when the structure is empty, "FLAT" or anything else
 		folder := newFlatFolder(stderr)
-		componentMap := foldFlatComponents(folder, roots, rootInputs, allComponents)
-		flatComponents := mergeFlatComponents(componentMap)
+		componentMap, keylessCrypto := foldFlatComponents(folder, roots, rootInputs, allComponents)
+		flatComponents, err := mergeFlatComponents(componentMap, keylessCrypto)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error encoding component: %v\n", err)
+			return mergeBomsExitError
+		}
 		mergedBOM.Components = &flatComponents
 		// Re-point only what the carry of nested components needs (no-op without a carrying fold)
 		allDependencies = folder.repointDependencies(allDependencies, flatComponents)
@@ -200,9 +204,10 @@ func RunMergeBoms(opts MergeBomsOptions, stdout, stderr io.Writer) int {
 // foldFlatComponents keys every root, then every top-level component, by purl else bom-ref.
 // The first holder of a key in input order survives and a later holder folds into it; a root
 // is keyed before any component. Each fold goes through folder.foldInto, which carries the folded
-// node's nested components. It prints one line per root fold, per keyless root and per keyless
-// component.
-func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs []int, allComponents []*cdx.Component) map[string]*cdx.Component {
+// node's nested components. A top-level cryptographic-asset with neither purl nor bom-ref is not
+// dropped: it is returned apart, in input order, for mergeFlatComponents. It prints one line per
+// root fold, per keyless root and per other keyless component.
+func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs []int, allComponents []*cdx.Component) (map[string]*cdx.Component, []*cdx.Component) {
 	stderr := folder.stderr
 	componentMap := make(map[string]*cdx.Component) // key: purl or bom-ref
 	rootInputOfKey := make(map[string]int)
@@ -231,6 +236,7 @@ func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs [
 	}
 
 	droppedCount := 0
+	var keylessCrypto []*cdx.Component
 	for _, comp := range allComponents {
 		key := componentKey(comp)
 		if key != "" {
@@ -240,6 +246,9 @@ func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs [
 			} else {
 				componentMap[key] = comp
 			}
+		} else if comp.Type == cdx.ComponentTypeCryptographicAsset {
+			// Kept without a line: nothing is lost (mergeFlatComponents writes it once per content)
+			keylessCrypto = append(keylessCrypto, comp)
 		} else {
 			// Warn about components without identifiers
 			droppedCount++
@@ -254,7 +263,7 @@ func foldFlatComponents(folder *flatFolder, roots []*cdx.Component, rootInputs [
 	if droppedCount > 0 {
 		fmt.Fprintf(stderr, "Warning: Dropped %d component(s) without identifiers\n", droppedCount)
 	}
-	return componentMap
+	return componentMap, keylessCrypto
 }
 
 // componentKey is the fold key of a node: its purl, else its bom-ref, else "".
