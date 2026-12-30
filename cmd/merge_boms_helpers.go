@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -11,8 +13,11 @@ import (
 	cdx "github.com/CycloneDX/cyclonedx-go"
 )
 
-// mergeFlatComponents deduplicates and returns flat components in sorted order
-func mergeFlatComponents(componentMap map[string]*cdx.Component) []cdx.Component {
+// mergeFlatComponents returns the keyed components sorted by key, followed by the keyless
+// crypto assets sorted by their JSON encoding. A keyless asset whose encoding equals the one
+// before it is written once (components is uniqueItems); two that differ in any field are both
+// kept. Each keyless asset is encoded once.
+func mergeFlatComponents(componentMap map[string]*cdx.Component, keylessCrypto []*cdx.Component) ([]cdx.Component, error) {
 	// Sort by key for deterministic output
 	sortedKeys := make([]string, 0, len(componentMap))
 	for key := range componentMap {
@@ -20,11 +25,58 @@ func mergeFlatComponents(componentMap map[string]*cdx.Component) []cdx.Component
 	}
 	sort.Strings(sortedKeys)
 
-	uniqueComponents := make([]cdx.Component, 0, len(componentMap))
+	uniqueComponents := make([]cdx.Component, 0, len(componentMap)+len(keylessCrypto))
 	for _, key := range sortedKeys {
 		uniqueComponents = append(uniqueComponents, *componentMap[key])
 	}
-	return uniqueComponents
+
+	type encodedComponent struct {
+		encoding []byte
+		comp     *cdx.Component
+	}
+	encoded := make([]encodedComponent, 0, len(keylessCrypto))
+	for _, comp := range keylessCrypto {
+		b, err := json.Marshal(comp)
+		if err != nil {
+			return nil, err
+		}
+		encoded = append(encoded, encodedComponent{b, comp})
+	}
+	sort.SliceStable(encoded, func(i, j int) bool {
+		return bytes.Compare(encoded[i].encoding, encoded[j].encoding) < 0
+	})
+	for i, e := range encoded {
+		if i > 0 && bytes.Equal(e.encoding, encoded[i-1].encoding) {
+			continue
+		}
+		uniqueComponents = append(uniqueComponents, *e.comp)
+	}
+	return uniqueComponents, nil
+}
+
+// unionSorted is the distinct strings of lists, sorted, without skip; nil when none is left,
+// so that an empty union writes no key.
+func unionSorted(skip string, lists ...*[]string) *[]string {
+	seen := make(map[string]bool)
+	for _, l := range lists {
+		if l == nil {
+			continue
+		}
+		for _, s := range *l {
+			if s != skip {
+				seen[s] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return &out
 }
 
 // What a stderr line shows of the survivor is capped, so that each line is the folded node's
@@ -283,6 +335,8 @@ func deduplicateDependencies(allDependencies []*cdx.Dependency) map[string]*cdx.
 					sort.Strings(uniqueDeps)
 					existing.Dependencies = &uniqueDeps
 				}
+				// provides of all entries of one ref is united like dependsOn
+				existing.Provides = unionSorted("", existing.Provides, dep.Provides)
 			} else {
 				// First time seeing this ref
 				depCopy := *dep
@@ -303,6 +357,7 @@ func deduplicateDependencies(allDependencies []*cdx.Dependency) map[string]*cdx.
 					sort.Strings(uniqueDeps)
 					depCopy.Dependencies = &uniqueDeps
 				}
+				depCopy.Provides = unionSorted("", dep.Provides)
 				depMap[dep.Ref] = &depCopy
 			}
 		}
@@ -402,10 +457,19 @@ func mergeDependenciesFlatten(roots []*cdx.Component, allDependencies []*cdx.Dep
 	}
 	sort.Strings(flattenedDependsOn)
 
+	// The input roots' provides moves to the merged root's entry, like their dependsOn
+	var rootProvides []*[]string
+	for _, root := range roots {
+		if root != nil && depMap[root.BOMRef] != nil {
+			rootProvides = append(rootProvides, depMap[root.BOMRef].Provides)
+		}
+	}
+
 	mergedDependencies := []cdx.Dependency{
 		{
 			Ref:          mergedRootRef,
 			Dependencies: &flattenedDependsOn,
+			Provides:     unionSorted(mergedRootRef, rootProvides...),
 		},
 	}
 
