@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	rearm "github.com/relizaio/rearm-client-go"
@@ -32,6 +33,8 @@ type importChildSpec struct {
 	Command   string   `json:"command"` // the command whose Run is called; empty runs the real Execute
 	Args      []string `json:"args"`
 	FakeClock bool     `json:"fakeClock"`
+	// SimulatedTime runs the command in a synctest bubble: a wait inside the client takes no real time
+	SimulatedTime bool `json:"simulatedTime"`
 }
 
 var importTestCommands = map[string]*cobra.Command{
@@ -53,7 +56,21 @@ func TestImportCheckChild(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		os.Exit(90)
 	}
-	c, err := rearm.New(spec.URL, "id", "secret", rearm.WithoutTokenExchange())
+	if spec.SimulatedTime {
+		synctest.Test(t, func(*testing.T) { runImportSpec(spec) })
+	}
+	runImportSpec(spec)
+}
+
+// runImportSpec runs the command of the spec and ends the process.
+func runImportSpec(spec importChildSpec) {
+	opts := []rearm.Option{rearm.WithoutTokenExchange()}
+	if spec.SimulatedTime {
+		// a kept connection is a goroutine that waits for the network, and the clock of the bubble
+		// stands still as long as there is one
+		opts = append(opts, rearm.WithHTTPClient(&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}))
+	}
+	c, err := rearm.New(spec.URL, "id", "secret", opts...)
 	if err != nil {
 		os.Exit(91)
 	}
@@ -170,13 +187,14 @@ func (r childResult) stderrLines() []string {
 type childOpts struct {
 	execute   bool     // run the real Execute with args (args then include the command name)
 	fakeClock bool     // replace the --wait-for-sbom clock
+	simulated bool     // simulated time: for a server that answers 500, 502, 503 or 504 to a read
 	env       []string // added to the child's environment
 }
 
 // runImportChild runs one command in a child process against url.
 func runImportChild(t *testing.T, url, command string, args []string, o childOpts) childResult {
 	t.Helper()
-	spec := importChildSpec{URL: url, Command: command, Args: args, FakeClock: o.fakeClock}
+	spec := importChildSpec{URL: url, Command: command, Args: args, FakeClock: o.fakeClock, SimulatedTime: o.simulated}
 	if o.execute {
 		spec.Command = ""
 	}

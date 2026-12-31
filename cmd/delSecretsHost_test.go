@@ -72,7 +72,7 @@ func delSecretsRun(t *testing.T, answers ...delSecretsAnswer) (childResult, []re
 		return answers[n].status, answers[n].body
 	})
 	args := delSecretsArgs()
-	res := runImportChild(t, f.srv.URL, "delsecrets", args, childOpts{})
+	res := runImportChild(t, f.srv.URL, "delsecrets", args, childOpts{simulated: true})
 	reqs, _ := f.recorded()
 
 	for _, marker := range []string{delSecretsLogin, delSecretsPassword} {
@@ -227,8 +227,8 @@ func TestDelSecretsAsksAgainOnlyForTheMissingField(t *testing.T) {
 			1, "Error: " + delSecretsEFieldMessage + "; Not authorized\n", false, "", 1},
 		{"the repeat fails", []delSecretsAnswer{errs(delSecretsEField), errs(msg("Wrong deliverable"))},
 			2, "Error: Wrong deliverable\n", false, "", 1},
-		{"HTTP 500", []delSecretsAnswer{{status: 500, body: "gateway"}},
-			1, "Error: ", true, "", 1},
+		{"HTTP 500", []delSecretsAnswer{{status: 500, body: "gateway"}, {status: 500, body: "gateway"}},
+			2, "Error: ", true, "", 1},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {

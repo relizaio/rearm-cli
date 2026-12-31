@@ -37,6 +37,10 @@ import (
 
 var apiClient *rearm.Client
 
+// repeatsFailedCalls is set by a command that asks again by itself after a failed call, before its
+// first use of the client: the client then makes no second try after a brief server fault.
+var repeatsFailedCalls bool
+
 func rearmClient() *rearm.Client {
 	if apiClient != nil {
 		return apiClient
@@ -51,6 +55,9 @@ func rearmClient() *rearm.Client {
 	}
 	// --upload-compression and the --debug lines of each upload (task TPF-284, uploadCompression.go)
 	opts = append(opts, uploadClientOptions()...)
+	if repeatsFailedCalls {
+		opts = append(opts, rearm.WithoutRetry())
+	}
 	var (
 		c   *rearm.Client
 		err error

@@ -70,15 +70,16 @@ func TestAFailedSecondProbeUploadsNothing(t *testing.T) {
 		}
 		return 500, "internal error"
 	})
-	res := runImportChild(t, f.srv.URL, "addartifact", vexArgs(t), childOpts{})
+	res := runImportChild(t, f.srv.URL, "addartifact", vexArgs(t), childOpts{simulated: true})
 	wantExit(t, res, 1)
 	lines := res.stderrLines()
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], probeErrorPrefix) || !strings.HasSuffix(lines[0], "; nothing was uploaded") {
 		t.Errorf("want the probe error line, got %s", res)
 	}
 	reqs, _ := f.recorded()
-	if len(reqs) != 2 || probeName(t, reqs[0]) != rearm.ImportSummaryTypeName || probeName(t, reqs[1]) != rearm.VexImportSummaryTypeName {
-		t.Errorf("want the two probes only, got %+v", reqs)
+	if len(reqs) != 3 || probeName(t, reqs[0]) != rearm.ImportSummaryTypeName || probeName(t, reqs[1]) != rearm.VexImportSummaryTypeName ||
+		probeName(t, reqs[2]) != rearm.VexImportSummaryTypeName {
+		t.Errorf("want the first probe and the second one twice, got %+v", reqs)
 	}
 }
 
