@@ -102,6 +102,21 @@ func gitRefusal(format string, a ...interface{}) int {
 	return 1
 }
 
+// The signing formats --signing-format offers, as git names them in gpg.format.
+const (
+	signingFormatSsh     = "ssh"
+	signingFormatOpenpgp = "openpgp"
+)
+
+// gitSigningWord is git's word for a signing format: gpg, which older versions of the CLI kept for the agent, is
+// openpgp to git. Any other word is left as it is.
+func gitSigningWord(format string) string {
+	if format == "gpg" {
+		return signingFormatOpenpgp
+	}
+	return format
+}
+
 // resolveGitIdentity finds the trailers and the signing flags for the session, keeping what it learns.
 func resolveGitIdentity() (*gitHelperRun, string) {
 	ref := strings.TrimSpace(gitSession)
@@ -143,6 +158,7 @@ func resolveGitIdentity() (*gitHelperRun, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
+	id.SigningFormat = gitSigningWord(id.SigningFormat)
 	changed := false
 	if gitNoCoAuthor && strings.TrimSpace(gitCoAuthor) != "" {
 		return nil, "--co-author and --no-co-author together: give one"
@@ -155,9 +171,9 @@ func resolveGitIdentity() (*gitHelperRun, string) {
 			id.CoAuthor, changed = c, true
 		}
 	}
-	if f := strings.ToLower(strings.TrimSpace(gitSigningFormat)); f != "" {
-		if f != "ssh" && f != "gpg" {
-			return nil, fmt.Sprintf("--signing-format is ssh or gpg, got: %s", gitSigningFormat)
+	if f := gitSigningWord(strings.ToLower(strings.TrimSpace(gitSigningFormat))); f != "" {
+		if f != signingFormatSsh && f != signingFormatOpenpgp {
+			return nil, fmt.Sprintf("--signing-format is ssh, gpg or openpgp, got: %s", gitSigningFormat)
 		}
 		if id.SigningFormat != f {
 			id.SigningFormat, changed = f, true
@@ -166,7 +182,7 @@ func resolveGitIdentity() (*gitHelperRun, string) {
 	if k := strings.TrimSpace(gitSigningKey); k != "" {
 		// An ssh key is a file, kept as an absolute path so the next commit from another directory finds it; a
 		// gpg key is an id and is kept as given.
-		if id.SigningFormat != "gpg" {
+		if id.SigningFormat != signingFormatOpenpgp {
 			abs, err := filepath.Abs(k)
 			if err != nil {
 				return nil, err.Error()
@@ -567,9 +583,12 @@ Refused before anything is written:
   - a session whose client id or agent is unknown, or an agent with no co-author line.
 
 --co-author '<name> <email>' is kept per agent once given. --no-co-author writes the two ReARM
-trailers alone for that commit, where the repository's policy wants no co-author line. --signing-key and
---signing-format, passed to git as -c user.signingkey and -c gpg.format (give the key you enrolled
-with 'rearm agent enrollkey'). Without them git's own signing configuration is used.
+trailers alone for that commit, where the repository's policy wants no co-author line.
+
+--signing-key and --signing-format are kept per agent too, and passed to git as -c user.signingkey
+and -c gpg.format (give the key you enrolled with 'rearm agent enrollkey'). The format is ssh, gpg or
+openpgp; gpg and openpgp mean the same, and git is given openpgp. Without them git's own signing
+configuration is used.
 
 While a merge is in progress (after 'rearm agent git merge' stopped on a conflict) the paths are
 optional: the index is committed as the merge, with the block.`,
@@ -603,7 +622,7 @@ func init() {
 		f.StringArrayVarP(&gitMessages, "message", "m", nil, "the subject; repeat for body paragraphs")
 		f.StringVar(&gitCoAuthor, "co-author", "", "the agent's Co-Authored-By line, '<name> <email>'; kept per agent")
 		f.StringVar(&gitSigningKey, "signing-key", "", "the signing key (an ssh key file, or a gpg key id); kept per agent")
-		f.StringVar(&gitSigningFormat, "signing-format", "", "ssh or gpg; kept per agent")
+		f.StringVar(&gitSigningFormat, "signing-format", "", "ssh, gpg or openpgp (the last two mean the same); kept per agent")
 		f.BoolVar(&gitNoCoAuthor, "no-co-author", false, "write the two ReARM trailers alone, without Co-Authored-By, for this commit")
 		f.BoolVar(&gitJson, "json", false, "print the result as JSON")
 	}
