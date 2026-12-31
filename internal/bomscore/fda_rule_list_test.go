@@ -3,6 +3,7 @@ package bomscore
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -606,6 +607,23 @@ func TestFDARuleNothingToJudge(t *testing.T) {
 		rlWantNote(t, "only components the support checks do not judge", r, id, "FAIL 0/0", "no supportable component")
 	}
 	rlWant(t, "only components the support checks do not judge", r, rlHash, "PASS 2/2")
+
+	// Only components no check judges (CBOM-6): the support checks and every other component
+	// check fail at 0/0, each with its own note.
+	var keys []rl
+	for _, ref := range []string{"k1", "k2", "k3"} {
+		keys = append(keys, rl{"type": "cryptographic-asset", "bom-ref": ref, "name": ref})
+	}
+	r = rlScore(t, rlCDX(keys, nil), Options{})
+	for _, id := range []string{rlSupplier, rlName, rlVersion, rlHash, rlIdent} {
+		rlWantNote(t, "only cryptographic assets", r, id, "FAIL 0/0", "no component to judge")
+	}
+	for _, id := range []string{rlLevel, rlEOS} {
+		rlWantNote(t, "only cryptographic assets", r, id, "FAIL 0/0", "no supportable component")
+	}
+	if r.verdict != VerdictNotReady {
+		t.Errorf("only cryptographic assets: verdict %s, want NOT_READY", r.verdict)
+	}
 }
 
 // "Level REQUIRED ... Level INFO": the verdict.
@@ -661,6 +679,35 @@ func TestFDARuleComponentSet(t *testing.T) {
 			pkgs[1]["versionInfo"] = ""
 		}), Options{SkipFiles: skip})
 		rlWant(t, fmt.Sprintf("SPDX FILE package, skip files %v", skip), s, rlVersion, want)
+	}
+}
+
+// "No COMPONENT check judges a CycloneDX component of a type in this list: cryptographic-asset".
+func TestFDARuleCryptoAssetsNotJudged(t *testing.T) {
+	component := []string{rlSupplier, rlName, rlVersion, rlHash, rlIdent, rlLevel, rlEOS}
+	bare := rl{"type": "cryptographic-asset", "bom-ref": "k"}
+	full := rlGood("full-key")
+	full["type"] = "cryptographic-asset"
+	for cell, key := range map[string]rl{"a cryptographic asset with nothing": bare, "a cryptographic asset with everything": full} {
+		r := rlScore(t, rlCDX([]rl{key, rlGood("b")}, nil), Options{})
+		for _, id := range component {
+			rlWant(t, cell, r, id, "PASS 1/1")
+			if c := r.checks[id]; c.ComponentsSkipped != 1 || !reflect.DeepEqual(c.SkippedTypes, []string{"cryptographic-asset"}) {
+				t.Errorf("%s: %s skipped %d %v, want 1 [cryptographic-asset]", cell, id, c.ComponentsSkipped, c.SkippedTypes)
+			}
+		}
+	}
+
+	inner := rlGood("inner")
+	delete(inner, "version")
+	outer := rl{"type": "cryptographic-asset", "bom-ref": "outer", "components": []any{inner}}
+	r := rlScore(t, rlCDX([]rl{outer, rlGood("b")}, nil), Options{})
+	rlWant(t, "a library nested in a cryptographic asset", r, rlVersion, "FAIL 1/2")
+	if c := r.checks[rlVersion]; !reflect.DeepEqual(c.Failing, []string{"pkg:npm/inner@1.0"}) || c.ComponentsSkipped != 1 {
+		t.Errorf("nested library: %s failing %v skipped %d, want [pkg:npm/inner@1.0] and 1", rlVersion, c.Failing, c.ComponentsSkipped)
+	}
+	for _, id := range []string{rlSupplier, rlName, rlHash, rlIdent, rlLevel, rlEOS} {
+		rlWant(t, "a library nested in a cryptographic asset", r, id, "PASS 2/2")
 	}
 }
 

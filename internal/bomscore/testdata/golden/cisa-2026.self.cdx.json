@@ -174,13 +174,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 7,
-          "total": 7,
+          "passed": 6,
+          "total": 6,
           "failing": [],
           "failingTruncated": false,
           "ref": "Table 1, Component Name",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-version",
@@ -188,15 +192,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component Version",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-producer",
@@ -204,15 +212,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component Producer",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-identifiers",
@@ -220,15 +232,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component Identifiers",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-hash-algorithm",
@@ -236,15 +252,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component Hash Algorithm",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-hash-value",
@@ -252,15 +272,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component Hash Value",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-license",
@@ -268,15 +292,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Table 1, Component License",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "cisa-2026.component-dependency-relationship",

@@ -33,9 +33,9 @@
         "date": "2026-02-03",
         "url": "https://www.fda.gov/media/119933/download"
       },
-      "ruleSetVersion": "3",
+      "ruleSetVersion": "4",
       "verdict": "NOT_READY",
-      "score": 94,
+      "score": 93,
       "summary": {
         "pass": 6,
         "fail": 4,
@@ -77,15 +77,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Supplier Name",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "fda.baseline.component-name",
@@ -93,13 +97,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 7,
-          "total": 7,
+          "passed": 6,
+          "total": 6,
           "failing": [],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Name",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "fda.baseline.version-string",
@@ -107,15 +115,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Version String",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "fda.baseline.component-hash",
@@ -123,15 +135,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Component Hash",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "fda.baseline.unique-identifier",
@@ -139,15 +155,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "V.A.4(b); NTIA Framing 2nd ed. 2.2, Unique Identifier",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "fda.baseline.relationship",

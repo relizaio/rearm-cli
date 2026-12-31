@@ -48,13 +48,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 5,
+          "total": 5,
           "failing": [],
           "failingTruncated": false,
           "ref": "Data Fields, Supplier Name",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.component-name",
@@ -62,13 +66,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 5,
+          "total": 5,
           "failing": [],
           "failingTruncated": false,
           "ref": "Data Fields, Component Name",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.component-version",
@@ -76,13 +84,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 5,
+          "total": 5,
           "failing": [],
           "failingTruncated": false,
           "ref": "Data Fields, Version of the Component",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.other-unique-identifiers",
@@ -90,13 +102,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 6,
-          "total": 6,
+          "passed": 5,
+          "total": 5,
           "failing": [],
           "failingTruncated": false,
           "ref": "Data Fields, Other Unique Identifiers",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.dependency-relationship",

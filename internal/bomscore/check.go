@@ -72,7 +72,7 @@ type Outcome struct {
 	NotAssessed      bool     // the file cannot decide this; INFO checks only
 	NotRepresentable bool     // the input format has no place for the field
 	Note             string
-	Skipped          int      // components the check did not judge (perSupportableComponent)
+	Skipped          int      // components the check did not judge (perSupportableComponent, perJudgedComponent)
 	SkippedTypes     []string // their distinct types, sorted; nil when none was skipped
 	SelfSkipped      int      // components skipped as the subject's own, reliza:support:selfComponent
 }

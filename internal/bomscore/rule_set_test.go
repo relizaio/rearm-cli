@@ -18,6 +18,7 @@ var fdaRuleSetPins = []struct{ version, sha256 string }{
 	{"1", "2284da03c650f772c431be567aa657796b1d47b86eeedecda1be1118efc3cc89"},
 	{"2", "dbb97073e9d7ebb3ccb1dbc1fc25bee9f750981b05b9d2f720f40b8cc4981b2c"},
 	{"3", "33567b9a8b2a7ff0875352d0204c5061bb5cb51c3f53259f83635a134eb02b70"},
+	{"4", "d7489762cb6571b5ad98f81fce0f16820edc6753878b9916be3bb17a60bb5958"},
 }
 
 // The two sentences of rule set 2 on the score and on justifiedOnly (FDAW-159), printed under the
@@ -90,11 +91,13 @@ func ruleListMarkdown(p Profile) string {
 	for _, c := range p.Checks {
 		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", c.ID, c.Title, c.Level, c.Scope, c.What, c.Ref)
 	}
-	b.WriteString("\n- A `DOCUMENT` check passes or fails on the document. A `COMPONENT` check passes when it judges at least one component and every component it judges has what the check asks for or, where the check takes one, a justification. With no component to judge it fails, at `0/0`: every `COMPONENT` check of a document without components, and the two support checks, with the note `no supportable component`, when they judge none of the components there are.\n")
+	b.WriteString("\n- A `DOCUMENT` check passes or fails on the document. A `COMPONENT` check passes when it judges at least one component and every component it judges has what the check asks for or, where the check takes one, a justification. With no component to judge it fails, at `0/0`: every `COMPONENT` check of a document without components; the two support checks, with the note `no supportable component`, when they judge none of the components there are; and every other `COMPONENT` check, with the note `no component to judge`, when every component is one no check judges (below).\n")
 	b.WriteString("- Level `REQUIRED`: a failing check makes the verdict `NOT_READY`, whatever the other checks say; with none failing, a check that could not be evaluated (`ERROR`) makes it `UNKNOWN`; with neither, the verdict is `READY`. Level `INFO`: reported, never changes the verdict.\n")
 	b.WriteString("- " + fdaScoreSentence + "\n")
 	b.WriteString("- " + fdaJustifiedOnlySentence + "\n")
 	b.WriteString("- A component is every component of the document except the described one: CycloneDX every entry of `components[]`, nested ones included, but not `metadata.component` nor the components nested in it; SPDX every package the document does not describe. With `--skip-files`, file components (CycloneDX type `file`; SPDX 2.3 `primaryPackagePurpose` `FILE`) are left out of every `COMPONENT` check as well, and the report says so in `options.skipFiles`.\n")
+	fmt.Fprintf(&b, "- No `COMPONENT` check judges a CycloneDX component of a type in this list: %s. Such a component neither passes nor fails, whatever else it carries, and each check counts it in `componentsSkipped` and names its type in `skippedTypes`. A component nested in one is judged by its own type. The list has no SPDX entry: every SPDX package is judged.\n",
+		codeList(sortedKeys(skippedCompletenessTypes[FormatCycloneDX])))
 	b.WriteString("- A name, version, author, producer, identifier, hash algorithm or hash value counts as missing when, blanks around it ignored, it is empty or is exactly `NOASSERTION` or `NONE`, in upper case.\n")
 	b.WriteString("- The level-of-support values, the reason codes, the value `true` of `reliza:support:selfComponent`, the component types and the property names are matched exactly: no trimming, no case folding.\n")
 	fmt.Fprintf(&b, "- Timestamp forms. The value, blanks around it ignored, is read by Go's `time.Parse` with the layout `%s`; that is close to RFC 3339 and not the same. %s\n", time.RFC3339, formExamples(fdaTimestampForms))

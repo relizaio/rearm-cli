@@ -59,6 +59,20 @@ var skippedSupportTypes = map[Format]map[string]bool{
 // noteNoSupportable is the note of a support check that skipped every component.
 const noteNoSupportable = "no supportable component"
 
+// skippedCompletenessTypes are the component types no COMPONENT check of a profile judges, other
+// than the two fda support checks, which skip skippedSupportTypes: a cryptographic asset (an
+// algorithm, a certificate, a key, a protocol) has no supplier, version, hash, licence or package
+// URL to give. Exact, case-sensitive values of CycloneDX component.type; an absent or any other
+// value is judged. SPDX 2.x has no such type, so it has no row. Every key is also a key of
+// skippedSupportTypes for its format (TestSkippedCompletenessTypesAreSupportSkipped). The
+// structure checks do not read this set.
+var skippedCompletenessTypes = map[Format]map[string]bool{
+	FormatCycloneDX: {"cryptographic-asset": true},
+}
+
+// noteNoJudged is the note of a completeness check that skipped every component.
+const noteNoJudged = "no component to judge"
+
 // supportable says whether the fda support checks judge the component (false for the skipped types).
 func (c *Comp) supportable(f Format) bool { return !skippedSupportTypes[f][c.Type] }
 
@@ -141,6 +155,39 @@ func perComponentJ(d *Doc, has, justified func(c *Comp) bool) Outcome {
 	for i := range d.Components {
 		c := &d.Components[i]
 		judge(&o, c, has, justified)
+	}
+	return o
+}
+
+// perJudgedComponent is perComponent without the components of a type in
+// skippedCompletenessTypes: those are counted in Skipped, their distinct types listed in
+// SkippedTypes, sorted, and they are in neither Total nor Failing. When it skipped every component
+// the check has total 0 (FAIL) and the note noteNoJudged.
+func perJudgedComponent(d *Doc, has func(c *Comp) bool) Outcome {
+	return perJudgedComponentJ(d, has, neverJustified)
+}
+
+// perJudgedComponentJ is perJudgedComponent with a justification (perComponentJ); the skip comes
+// first, so a skipped component is skipped whether or not it carries one.
+func perJudgedComponentJ(d *Doc, has, justified func(c *Comp) bool) Outcome {
+	var o Outcome
+	types := map[string]bool{}
+	for i := range d.Components {
+		c := &d.Components[i]
+		if skippedCompletenessTypes[d.Format][c.Type] {
+			o.Skipped++
+			types[c.Type] = true
+			continue
+		}
+		o.Total++
+		judge(&o, c, has, justified)
+	}
+	for t := range types {
+		o.SkippedTypes = append(o.SkippedTypes, t)
+	}
+	sort.Strings(o.SkippedTypes)
+	if o.Skipped > 0 && o.Total == 0 {
+		o.Note = noteNoJudged
 	}
 	return o
 }
@@ -307,19 +354,19 @@ func declaresDirectDependencies(d *Doc) Outcome {
 // Component evaluators.
 
 func hasComponentName(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool { return isPresent(c.Name) })
+	return perJudgedComponent(d, func(c *Comp) bool { return isPresent(c.Name) })
 }
 
 func hasComponentVersion(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool { return isPresent(c.Version) })
+	return perJudgedComponent(d, func(c *Comp) bool { return isPresent(c.Version) })
 }
 
 func hasComponentProducer(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool { return anyPresent(c.Producers) })
+	return perJudgedComponent(d, func(c *Comp) bool { return anyPresent(c.Producers) })
 }
 
 func hasComponentIdentifier(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool {
+	return perJudgedComponent(d, func(c *Comp) bool {
 		for _, id := range c.Identifiers {
 			if isPresent(id.Value) {
 				return true
@@ -330,7 +377,7 @@ func hasComponentIdentifier(d *Doc) Outcome {
 }
 
 func hasComponentHashAlgorithm(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool {
+	return perJudgedComponent(d, func(c *Comp) bool {
 		for _, h := range c.Hashes {
 			if isPresent(h.Algorithm) {
 				return true
@@ -341,7 +388,7 @@ func hasComponentHashAlgorithm(d *Doc) Outcome {
 }
 
 func hasComponentHashValue(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool {
+	return perJudgedComponent(d, func(c *Comp) bool {
 		for _, h := range c.Hashes {
 			if isPresent(h.Value) {
 				return true
@@ -354,7 +401,7 @@ func hasComponentHashValue(d *Doc) Outcome {
 // hasComponentHash: one hash entry with both algorithm and value; else justified by
 // propJustifiedHash (fda only: cisa-2026 uses hasComponentHashAlgorithm and hasComponentHashValue).
 func hasComponentHash(d *Doc) Outcome {
-	return perComponentJ(d, func(c *Comp) bool {
+	return perJudgedComponentJ(d, func(c *Comp) bool {
 		for _, h := range c.Hashes {
 			if isPresent(h.Algorithm) && isPresent(h.Value) {
 				return true
@@ -365,7 +412,7 @@ func hasComponentHash(d *Doc) Outcome {
 }
 
 func hasComponentLicense(d *Doc) Outcome {
-	return perComponent(d, func(c *Comp) bool { return anyPresent(c.Licenses) })
+	return perJudgedComponent(d, func(c *Comp) bool { return anyPresent(c.Licenses) })
 }
 
 func hasSupportLevel(d *Doc) Outcome {

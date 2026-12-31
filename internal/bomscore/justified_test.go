@@ -131,7 +131,7 @@ func TestJustifiedMutations(t *testing.T) {
 		}
 	})
 
-	t.Run("a skipped type is skipped, not justified, under end-of-support only", func(t *testing.T) {
+	t.Run("a cryptographic-asset is skipped, not justified, under end-of-support and the hash check", func(t *testing.T) {
 		m, g := gammaWithout(t, true, true)
 		g["type"] = "cryptographic-asset"
 		setProperty(g, propJustifiedEndOfSupport, "NO_COMMITTED_END_OF_SUPPORT")
@@ -142,7 +142,12 @@ func TestJustifiedMutations(t *testing.T) {
 		if eos.ComponentsSkipped != 1 || !reflect.DeepEqual(eos.SkippedTypes, []string{"cryptographic-asset"}) {
 			t.Errorf("end-of-support skipped %d %v, want 1 [cryptographic-asset]", eos.ComponentsSkipped, eos.SkippedTypes)
 		}
-		assertJustified(t, checkOf(t, r, componentHashID), StatusPass, 3, 1, 4)
+		// Since rule set 4 (CBOM-6) the hash check skips the type too, whatever it carries.
+		hash := checkOf(t, r, componentHashID)
+		assertJustified(t, hash, StatusPass, 3, 0, 3)
+		if hash.ComponentsSkipped != 1 || !reflect.DeepEqual(hash.SkippedTypes, []string{"cryptographic-asset"}) {
+			t.Errorf("component-hash skipped %d %v, want 1 [cryptographic-asset]", hash.ComponentsSkipped, hash.SkippedTypes)
+		}
 	})
 
 	t.Run("a property name that only extends the exact code does not justify", func(t *testing.T) {
