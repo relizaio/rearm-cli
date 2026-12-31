@@ -145,7 +145,9 @@ func TestSupportChecksNoSubjectNameMatch(t *testing.T) {
 	}
 }
 
-// T-2: every other component check and every structure check judges the self components.
+// T-2: every other component check and every structure check judges the self components. The
+// other component checks of a profile skip self-key by its type, cryptographic-asset (CBOM-6), not
+// by its marker; the structure checks judge it.
 func TestOnlySupportChecksSkipSelf(t *testing.T) {
 	r := scoreOK(t, encode(t, selfCDX(t)))
 	compared := 0
@@ -155,11 +157,11 @@ func TestOnlySupportChecksSkipSelf(t *testing.T) {
 				continue
 			}
 			compared++
-			if c.Total != 10 {
-				t.Errorf("%s: total %d, want 10", c.ID, c.Total)
+			if c.Total != 10-1 {
+				t.Errorf("%s: total %d, want 9 (10 less self-key)", c.ID, c.Total)
 			}
 			assertNotSelfSkipped(t, c)
-			assertNotSkipped(t, c)
+			assertSkipped(t, c, 1, "cryptographic-asset")
 		}
 	}
 	if compared == 0 {

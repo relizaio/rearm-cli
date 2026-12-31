@@ -34,7 +34,7 @@
         "url": "https://www.ntia.gov/files/ntia/publications/sbom_minimum_elements_report.pdf"
       },
       "verdict": "NOT_READY",
-      "score": 93,
+      "score": 92,
       "summary": {
         "pass": 4,
         "fail": 3,
@@ -48,15 +48,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Data Fields, Supplier Name",
           "remedy": "run rearm bomutils enrich, or ask the supplier",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.component-name",
@@ -64,13 +68,17 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "PASS",
-          "passed": 7,
-          "total": 7,
+          "passed": 6,
+          "total": 6,
           "failing": [],
           "failingTruncated": false,
           "ref": "Data Fields, Component Name",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.component-version",
@@ -78,15 +86,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Data Fields, Version of the Component",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.other-unique-identifiers",
@@ -94,15 +106,19 @@
           "level": "REQUIRED",
           "scope": "COMPONENT",
           "status": "FAIL",
-          "passed": 6,
-          "total": 7,
+          "passed": 5,
+          "total": 6,
           "failing": [
             "self-lib"
           ],
           "failingTruncated": false,
           "ref": "Data Fields, Other Unique Identifiers",
           "remedy": "",
-          "note": ""
+          "note": "",
+          "componentsSkipped": 1,
+          "skippedTypes": [
+            "cryptographic-asset"
+          ]
         },
         {
           "id": "ntia-2021.dependency-relationship",

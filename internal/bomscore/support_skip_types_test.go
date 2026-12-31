@@ -12,14 +12,16 @@ import (
 
 // SCORE-20 (parent SCORE-12 ADR-9): fda.component.support-level and fda.component.end-of-support
 // skip components whose type is not a software package, and say per check how many and of which
-// types. Every other check judges them as before.
+// types. Since FDA checker rule set 4 (CBOM-6) every other component check of a profile skips the
+// cryptographic-asset type only (crypto_assets_skip_test.go) and judges the other four as before.
 
 const (
 	supportLevelID = "fda.component.support-level"
 	endOfSupportID = "fda.component.end-of-support"
 )
 
-// supportCheckIDs are the only checks that skip by type.
+// supportCheckIDs are the only checks that skip the five types; the other component checks of a
+// profile skip cryptographic-asset only.
 var supportCheckIDs = map[string]bool{supportLevelID: true, endOfSupportID: true}
 
 // The CycloneDX types the support checks skip and keep; "" stands for a component without a type key.
@@ -182,7 +184,9 @@ func TestSupportChecksSkipTypesSPDX(t *testing.T) {
 	}
 }
 
-// T-3: only the two support checks skip; every other check and the loader count all components.
+// T-3: only the two support checks skip the five types; every other component check of a profile
+// skips the cryptographic-asset only (CBOM-6), and the structure checks and the loader count all
+// components.
 func TestOnlySupportChecksSkip(t *testing.T) {
 	r := scoreOK(t, encode(t, typesCDX(t)))
 	compared := 0
@@ -192,10 +196,10 @@ func TestOnlySupportChecksSkip(t *testing.T) {
 				continue
 			}
 			compared++
-			if c.Total != 18 {
-				t.Errorf("%s: total %d, want 18", c.ID, c.Total)
+			if c.Total != 18-1 {
+				t.Errorf("%s: total %d, want 17 (18 less the cryptographic-asset)", c.ID, c.Total)
 			}
-			assertNotSkipped(t, c)
+			assertSkipped(t, c, 1, "cryptographic-asset")
 		}
 	}
 	if compared == 0 {
@@ -207,12 +211,19 @@ func TestOnlySupportChecksSkip(t *testing.T) {
 		}
 		assertNotSkipped(t, c)
 	}
-	if uid := checkOf(t, r, "fda.baseline.unique-identifier"); !contains(uid.Failing, "skipped-cryptographic-asset") {
-		t.Errorf("fda.baseline.unique-identifier failing %v, want the cryptographic-asset without purl", uid.Failing)
+	uid := checkOf(t, r, "fda.baseline.unique-identifier")
+	if contains(uid.Failing, "skipped-cryptographic-asset") {
+		t.Errorf("fda.baseline.unique-identifier failing %v holds the skipped cryptographic-asset", uid.Failing)
+	}
+	for _, typ := range []string{"file", "data", "machine-learning-model", "device"} {
+		if !contains(uid.Failing, typedName("skipped", typ)) {
+			t.Errorf("fda.baseline.unique-identifier failing %v, want the %s without purl", uid.Failing, typ)
+		}
 	}
 }
 
-// T-4: a document whose every component is skipped fails both support checks at 0/0.
+// T-4: a document whose every component is skipped fails both support checks at 0/0, and, every
+// component being a cryptographic-asset, every other component check too (CBOM-6).
 func TestSupportChecksAllSkipped(t *testing.T) {
 	m := jsonFixture(t, "full.cdx.json")
 	var retype func(cs []any)
@@ -240,9 +251,11 @@ func TestSupportChecksAllSkipped(t *testing.T) {
 	}
 	for _, id := range []string{"fda.baseline.supplier-name", "fda.baseline.component-name", "fda.baseline.version-string",
 		"fda.baseline.component-hash", "fda.baseline.unique-identifier"} {
-		if c := checkOf(t, r, id); c.Total != 4 {
-			t.Errorf("%s: total %d, want 4", id, c.Total)
+		c := assertStatus(t, r, id, StatusFail)
+		if c.Total != 0 || c.Note != "no component to judge" {
+			t.Errorf("%s: total %d note %q, want 0 and the note no component to judge", id, c.Total, c.Note)
 		}
+		assertSkipped(t, c, 4, "cryptographic-asset")
 	}
 
 	// Nothing skipped and nothing to judge: 0/0 as before SCORE-20, without the note or the fields.
@@ -297,6 +310,9 @@ func TestSkipFilesAndSupportSkip(t *testing.T) {
 			t.Errorf("fda.baseline.version-string failing %v, want the file %s", version.Failing, name)
 		}
 	}
+	// The completeness checks skip the cryptographic-asset only, with or without the option (CBOM-6).
+	assertSkipped(t, version, 1, "cryptographic-asset")
+	assertSkipped(t, checkOf(t, with, "fda.baseline.version-string"), 1, "cryptographic-asset")
 }
 
 // assertSkippedLine checks that each failing support check line of text is followed by want and
@@ -332,6 +348,11 @@ func TestSupportSkipReportOutput(t *testing.T) {
 	}
 	assertSkippedLine(t, one.Text(),
 		"        skipped 1 components of type cryptographic-asset (not software packages)")
+	// A printed completeness check carries the line for the cryptographic-asset it skipped (CBOM-6).
+	if txt := scoreOK(t, data, ProfileFDA).Text(); lineAfter(txt, "  FAIL  Version String  ") !=
+		"        skipped 1 components of type cryptographic-asset (not software packages)" {
+		t.Errorf("the failing version check is not followed by its skip line:\n%s", txt)
+	}
 
 	m := jsonFixture(t, "full.cdx.json")
 	delete(gammaCDX(m), "properties")
@@ -351,9 +372,11 @@ func TestSupportSkipReportOutput(t *testing.T) {
 	}
 }
 
-// T-6 (c): the fda goldens of full.types.cdx.json and full.self.cdx.json carry the fields on the
-// two support checks only; the other goldens carry them nowhere; selfComponentsSkipped is only on
-// the self fda golden's support checks (SCORE-59 T-4 c); reportVersion stays 1.
+// T-6 (c): the goldens of full.types.cdx.json and full.self.cdx.json carry the fields on every
+// component check of a profile: on the two fda support checks 2 [cryptographic-asset file], on every
+// other one 1 [cryptographic-asset] (CBOM-6); the other goldens carry them nowhere, and no structure
+// check does; selfComponentsSkipped is only on the self fda golden's support checks (SCORE-59 T-4 c);
+// reportVersion stays 1.
 func TestSupportSkipGoldens(t *testing.T) {
 	type golden struct {
 		ReportVersion int `json:"reportVersion"`
@@ -381,9 +404,11 @@ func TestSupportSkipGoldens(t *testing.T) {
 		base := filepath.Base(f)
 		isSelfFDA := base == "fda-premarket.self.cdx.json"
 		isSkipFDA := base == "fda-premarket.types.cdx.json" || isSelfFDA
-		baselineTotal := float64(6)
-		if isSelfFDA {
-			baselineTotal = 7
+		isSkipFixture := strings.HasSuffix(base, ".types.cdx.json") || strings.HasSuffix(base, ".self.cdx.json")
+		// the components of the fixture less the one cryptographic-asset
+		completenessTotal := float64(5)
+		if strings.HasSuffix(base, ".self.cdx.json") {
+			completenessTotal = 6
 		}
 		for _, p := range g.Profiles {
 			for _, c := range p.Checks {
@@ -392,11 +417,18 @@ func TestSupportSkipGoldens(t *testing.T) {
 				_, hasTypes := c["skippedTypes"]
 				_, hasSelf := c["selfComponentsSkipped"]
 				if !isSkipFDA || !supportCheckIDs[id] {
-					if hasCount || hasTypes || hasSelf {
-						t.Errorf("%s %s carries the skip fields", f, id)
+					if hasSelf {
+						t.Errorf("%s %s carries selfComponentsSkipped", f, id)
 					}
-					if isSkipFDA && strings.HasPrefix(id, "fda.baseline.") && c["scope"] == string(ScopeComponent) && c["total"] != baselineTotal {
-						t.Errorf("%s %s: total %v, want %v", f, id, c["total"], baselineTotal)
+					if !isSkipFixture || c["scope"] != string(ScopeComponent) || supportCheckIDs[id] {
+						if hasCount || hasTypes {
+							t.Errorf("%s %s carries the skip fields", f, id)
+						}
+						continue
+					}
+					if c["componentsSkipped"] != float64(1) || !reflect.DeepEqual(c["skippedTypes"], []any{"cryptographic-asset"}) || c["total"] != completenessTotal {
+						t.Errorf("%s %s: componentsSkipped %v skippedTypes %v total %v, want 1 [cryptographic-asset] %v",
+							f, id, c["componentsSkipped"], c["skippedTypes"], c["total"], completenessTotal)
 					}
 					continue
 				}

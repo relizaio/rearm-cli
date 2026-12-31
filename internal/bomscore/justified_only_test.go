@@ -188,10 +188,11 @@ func TestJustifiedOnlyList(t *testing.T) {
 	})
 }
 
-// Test 4: rule set 2 brought these sentences; rule set 3 only renamed the profile.
+// Test 4: rule set 2 brought these sentences; rule set 3 only renamed the profile; rule set 4
+// (CBOM-6) left them as they are.
 func TestJustifiedOnlyRuleSet(t *testing.T) {
-	if FDARuleSetVersion != "3" {
-		t.Errorf("FDARuleSetVersion %s, want 3", FDARuleSetVersion)
+	if FDARuleSetVersion != "4" {
+		t.Errorf("FDARuleSetVersion %s, want 4", FDARuleSetVersion)
 	}
 	if got, want := fdaRuleSetPins[0], (struct{ version, sha256 string }{"1", "2284da03c650f772c431be567aa657796b1d47b86eeedecda1be1118efc3cc89"}); got != want {
 		t.Errorf("the rule set 1 pin is %v, want %v (a pin line is never edited)", got, want)
@@ -203,7 +204,7 @@ func TestJustifiedOnlyRuleSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"# `fda-premarket` checker rules, rule set 3\n",
+		"# `fda-premarket` checker rules, rule set 4\n",
 		"- " + fdaScoreSentence + "\n",
 		"- " + fdaJustifiedOnlySentence + "\n",
 		"`" + publishedHashNotCaptured + "`",
