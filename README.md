@@ -791,13 +791,13 @@ Flags (read from the command line only, never from the environment or a config f
 - **--github-url** - the GitHub web URL the repository URIs are built from (default `https://github.com`); never contacted. On GitHub Enterprise Server pass `$GITHUB_SERVER_URL`.
 - **--github-api-url** - the GitHub API URL, https only (default `https://api.github.com` for github.com, otherwise `<github-url>/api/v3`). On GitHub Enterprise Server pass `$GITHUB_API_URL`; for GHE.com data residency `https://api.<subdomain>.ghe.com`. A server whose certificate is not from a public CA is trusted the way every Go program trusts it, through `SSL_CERT_FILE` or `SSL_CERT_DIR`.
 
-Dry-run example:
+Dry-run example. The job sets `GITHUB_TOKEN`, `REARM_APIKEYID` and `REARM_APIKEY` in the environment from its secret
+store; never put the token or the key secret on the command line, where process lists, shell history and CI logs show
+them:
 
 ```bash
-GITHUB_TOKEN=github_pat_... rearm syncgithubproperties \
+rearm syncgithubproperties \
     -u https://rearm.example.com \
-    -i organization_wide_rw_api_id \
-    -k organization_wide_rw_api_key \
     --github-org myorg \
     --dry-run
 ```
@@ -890,8 +890,8 @@ GitHub Actions example (reads the properties with the REST API into a github-res
     REARM_APIKEYID: ${{ secrets.REARM_API_ID }}
     REARM_APIKEY: ${{ secrets.REARM_API_KEY }}
   run: |
-    curl --fail --silent --show-error \
-      -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl --fail --silent --show-error \
+      -H @- -H "Accept: application/vnd.github+json" \
       "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/properties/values" > properties.json
     rearm setproperties -u https://rearm.example.com \
       --vcsuri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -899,21 +899,32 @@ GitHub Actions example (reads the properties with the REST API into a github-res
       --allow-empty
 ```
 
-`--allow-empty` is given here because the read succeeded (`curl --fail` stops the step otherwise), so an empty answer
-means the repository has no property left and its set should be cleared.
+The token reaches curl on its standard input (`-H @-`, curl 7.55 or later) from the shell's builtin `printf`, so it is
+never on a command line that other processes on the runner can read. `--allow-empty` is given here because the read
+succeeded (`curl --fail` stops the step otherwise), so an empty answer means the repository has no property left and
+its set should be cleared.
 
 Azure Pipelines example (pipeline variables as properties):
 
 ```yaml
-- script: |
+- bash: |
     rearm setproperties -u https://rearm.example.com \
-      --vcsuri "$(Build.Repository.Uri)" \
-      --property "team=$(TEAM)" --property "tier=$(TIER)"
+      --vcsuri "$REPO_URI" \
+      --property "team=$PROP_TEAM" --property "tier=$PROP_TIER"
   displayName: Send the repository's properties to ReARM
   env:
+    REPO_URI: $(Build.Repository.Uri)
+    PROP_TEAM: $(TEAM)
+    PROP_TIER: $(TIER)
     REARM_APIKEYID: $(REARM_API_ID)
     REARM_APIKEY: $(REARM_API_KEY)
 ```
+
+Azure Pipelines writes a `$(...)` macro into the script text before bash runs, so a value with shell syntax in it
+would run as a command. Map every variable through `env:` and use it in the script as a quoted shell variable, as
+above; `env:` also passes the secret variable, which Azure never puts into the environment on its own. A variable that
+is not defined stays as the literal text `$(TEAM)`, which would be sent as the value: define every variable the step
+maps.
 
 stdout carries one JSON document, printed whenever the call was sent: `vcsUri`, `component`, `observedAt`,
 `includeKeys`, `allowEmpty`, the `properties` sent, `result` (`OK` or `FAILED`), `error`, and ReARM's `outcome`
