@@ -79,7 +79,8 @@ and nothing else.
 The ReARM credential needs organization-wide write: an ORGANIZATION_RW key, or a
 FREEFORM or USER key with READ_WRITE or ADMIN on the organization. Keep that key
 to this one sync job: anything that holds it writes the ORG_SYNC source that
-property patterns trust.
+property patterns trust. Give the API key secret in REARM_APIKEY, never with
+--apikey.
 
 A repository with no property value is sent with none, which clears its set. A
 repository missing from the read is never changed; it is listed so an
@@ -106,6 +107,9 @@ var (
 	syncIncludeKeys    []string
 	syncDryRun         bool
 	syncAllowMassClear bool
+
+	// whether --apikey (or -k) was on the command line, recorded before bindFlags can set it (CPROP-50)
+	syncAPIKeyOnCommandLine bool
 )
 
 // The clock and the sleeper of a run; the child-process tests replace them.
@@ -118,6 +122,9 @@ var syncGithubPropertiesCmd = &cobra.Command{
 	Use:   "syncgithubproperties",
 	Short: "Replace the ORG_SYNC property sets of an organization's repositories with their GitHub custom properties",
 	Long:  syncGithubPropertiesLong,
+	// Replaces the root's hook (cobra runs only the nearest): --apikey is read as the command line
+	// gave it, before initConfig's bindFlags marks it set from the environment (D14).
+	PersistentPreRun: preRunRecordingAPIKey(&syncAPIKeyOnCommandLine),
 	Run: func(cmd *cobra.Command, args []string) {
 		o := syncOpts{
 			Args:            args,
@@ -131,6 +138,8 @@ var syncGithubPropertiesCmd = &cobra.Command{
 			Token:           os.Getenv("GITHUB_TOKEN"),
 			AuthMode:        resolvedAuthMode,
 			Debug:           debug == "true",
+
+			APIKeyOnCommandLine: syncAPIKeyOnCommandLine,
 		}
 		d := syncDeps{
 			Send:   sendPropertiesBatch,
@@ -181,6 +190,8 @@ type syncOpts struct {
 	Token           string
 	AuthMode        func() string
 	Debug           bool
+
+	APIKeyOnCommandLine bool
 }
 
 type batchResult = rearm.SetRepositoryPropertiesBatchSetRepositoryPropertiesBatchSetRepositoryPropertiesBatchResult
@@ -277,6 +288,10 @@ func (r *syncRun) localChecks() (string, bool) {
 	o := r.o
 	if len(o.Args) > 0 {
 		r.line("takes no arguments")
+		return "", false
+	}
+	if o.APIKeyOnCommandLine {
+		r.line("%s", apiKeyOnCommandLineRefusal)
 		return "", false
 	}
 	if o.GithubOrg == "" {

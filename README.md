@@ -773,7 +773,9 @@ only to the origin of `--github-api-url`, over https, and no redirect is followe
 
 **The ReARM key** needs organization-wide write: an ORGANIZATION_RW key, or a FREEFORM or USER key with READ_WRITE or
 ADMIN on the organization. A GitHub Actions identity (`--auth github-oidc`) is refused. Keep that key to this one sync
-job: anything that holds it writes the ORG_SYNC source that property patterns trust.
+job: anything that holds it writes the ORG_SYNC source that property patterns trust. Give the API key secret in the
+environment variable `REARM_APIKEY` (or `REARM_API_KEY`) or a config file, never with `-k`/`--apikey`: this command
+refuses a key secret on its command line, which process lists and CI logs show. The key id may be given with `-i`.
 
 **The guard.** A run that would clear more than 10 ORG_SYNC sets, or more than 20% of the organization's, is refused
 before anything is written, and so is an `--include-key` that matches no property of the read. `--allow-mass-clear`
@@ -811,8 +813,8 @@ Exit codes:
 - **0** - every repository was changed, unchanged or is not registered in ReARM;
 - **1** - a GitHub or ReARM error, a ReARM server too old for the org-wide sync, or a repository refused or not sent (a
   failed real page leaves the earlier pages written; running again is safe);
-- **2** - the run was refused before anything was sent (a flag, the token, the auth mode, the guard or the
-  `--include-key` check).
+- **2** - the run was refused before anything was sent (a flag, a key secret on the command line, the token, the auth
+  mode, the guard or the `--include-key` check).
 
 
 ## 7b. Use Case: Set Repository Properties from CI

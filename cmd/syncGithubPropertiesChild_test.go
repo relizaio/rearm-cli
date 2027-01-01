@@ -72,12 +72,14 @@ func TestSyncGithubPropertiesChild(t *testing.T) {
 }
 
 // fakeReARMServer is a fakeReARM behind the programmatic GraphQL endpoint; the token endpoint
-// answers 404, so the key goes as Basic, as to an older server.
+// answers 404, so the key goes as Basic, as to an older server. It records each request's path and
+// body, and its Authorization header (CPROP-50).
 type fakeReARMServer struct {
 	rf     *fakeReARM
 	srv    *httptest.Server
 	mu     sync.Mutex
 	bodies []string
+	auths  []string
 }
 
 func newFakeReARMServer(t *testing.T, rf *fakeReARM) *fakeReARMServer {
@@ -86,6 +88,7 @@ func newFakeReARMServer(t *testing.T, rf *fakeReARM) *fakeReARMServer {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.bodies = append(f.bodies, r.URL.Path+" "+string(b))
+		f.auths = append(f.auths, r.Header.Get("Authorization"))
 		f.mu.Unlock()
 		if r.URL.Path == rearm.TokenPath {
 			http.NotFound(w, r)
@@ -423,7 +426,8 @@ and nothing else.
 The ReARM credential needs organization-wide write: an ORGANIZATION_RW key, or a
 FREEFORM or USER key with READ_WRITE or ADMIN on the organization. Keep that key
 to this one sync job: anything that holds it writes the ORG_SYNC source that
-property patterns trust.
+property patterns trust. Give the API key secret in REARM_APIKEY, never with
+--apikey.
 
 A repository with no property value is sent with none, which clears its set. A
 repository missing from the read is never changed; it is listed so an
@@ -447,5 +451,9 @@ refused or not sent; 2 when the run was refused before anything was sent.`
 	}
 	if !reflect.DeepEqual(strings.Count(help.stdout, "GITHUB_TOKEN"), 1) {
 		t.Fatalf("help names GITHUB_TOKEN %d times", strings.Count(help.stdout, "GITHUB_TOKEN"))
+	}
+	// T-5005
+	if n := strings.Count(help.stdout, "REARM_APIKEY"); n != 1 {
+		t.Fatalf("help names REARM_APIKEY %d times", n)
 	}
 }

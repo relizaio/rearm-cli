@@ -174,6 +174,9 @@ func TestSetPropsChildKeyOnCommandLine(t *testing.T) {
 	for _, args := range [][]string{
 		{"-k", setPropsTestKeySecret, "setproperties", "--vcsuri", "u", "--property", "a=1"},
 		{"setproperties", "--apikey", setPropsTestKeySecret, "--vcsuri", "u", "--property", "a=1"},
+		// T-5006 (CPROP-50): two more spellings, read by the shared hook
+		{"setproperties", "--apikey=" + setPropsTestKeySecret, "--vcsuri", "u", "--property", "a=1"},
+		{"setproperties", "--vcsuri", "u", "--property", "a=1", "-k" + setPropsTestKeySecret},
 	} {
 		rs := newFakeSetPropsServer(t)
 		res := runSetPropsChild(t, rs, args, setPropsChildOpts{unset: []string{"REARM_APIKEY"}})
@@ -185,6 +188,17 @@ func TestSetPropsChildKeyOnCommandLine(t *testing.T) {
 	res := runSetPropsChild(t, rs, []string{"setproperties", "--vcsuri", "u", "--property", "a=1"}, setPropsChildOpts{})
 	if _, in := rs.recorded(); res.exit != 0 || len(in) != 1 {
 		t.Errorf("key in REARM_APIKEY: %s", res)
+	}
+	// T-5006: a key from a config file is not the command line
+	cfg := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(cfg, []byte("apikey: "+setPropsTestKeySecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rs = newFakeSetPropsServer(t)
+	res = runSetPropsChild(t, rs, []string{"setproperties", "--vcsuri", "u", "--property", "a=1", "--config", cfg},
+		setPropsChildOpts{unset: []string{"REARM_APIKEY"}})
+	if _, in := rs.recorded(); res.exit != 0 || len(in) != 1 {
+		t.Errorf("key in a config file: %s", res)
 	}
 }
 
