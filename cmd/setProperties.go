@@ -118,10 +118,7 @@ var setPropertiesCmd = &cobra.Command{
 	Long:  setPropertiesLong,
 	// Replaces the root's hook (cobra runs only the nearest): --apikey is read as the command line
 	// gave it, before initConfig's bindFlags marks it set from the environment (D14).
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
-		setPropsAPIKeyOnCommandLine = cmd.Flags().Changed("apikey")
-		initConfig(cmd)
-	},
+	PersistentPreRun: preRunRecordingAPIKey(&setPropsAPIKeyOnCommandLine),
 	Run: func(cmd *cobra.Command, args []string) {
 		o := setPropsOptsFrom(cmd, args)
 		d := setPropsDeps{
@@ -267,7 +264,7 @@ func (r *setPropsRun) localChecks() ([]*rearm.RepositoryPropertyInput, string, e
 		return nil, "", refusef("takes no arguments")
 	}
 	if o.APIKeyOnCommandLine {
-		return nil, "", refusef("give the API key secret in the environment variable REARM_APIKEY (or REARM_API_KEY), not with --apikey: a command line shows in process lists and CI logs; nothing was sent")
+		return nil, "", refusef(apiKeyOnCommandLineRefusal)
 	}
 	if err := checkTarget(o.VcsUri, o.Component); err != nil {
 		return nil, "", err
