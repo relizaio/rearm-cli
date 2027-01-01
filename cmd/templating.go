@@ -739,8 +739,12 @@ func substituteLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, re
 				//split line before image name and concat with substitution map value
 				parts := strings.Split(line, baseImageText)
 
-				// remove beginning quotes if present
 				startLine := parts[0]
+				// the substitution value names docker.io itself, so a docker.io the line already has goes first
+				if kvs.Value.Registry == "docker.io" {
+					startLine = dockerHubPrefixRegex.ReplaceAllString(startLine, "$1")
+				}
+				// remove beginning quotes if present
 				re := regexp.MustCompile("\"$")
 				startLine = re.ReplaceAllLiteralString(startLine, "")
 				re = regexp.MustCompile("'$")
@@ -755,6 +759,10 @@ func substituteLineOnScan(line string, sortedSubstitutions *[]KeyValueSorted, re
 
 	return line, matchFound
 }
+
+// dockerHubPrefixRegex reads the Docker Hub host that ends the text before an image name, and only as
+// the start of the reference: in mirror.example.com/docker.io/ it is part of the mirror's path
+var dockerHubPrefixRegex = regexp.MustCompile(`(^|[^A-Za-z0-9._/-])(?:index\.)?docker\.io/(?:library/)?$`)
 
 /*
 strictCheckLine - strict mode: if line has an image tag, but no matching key found in substitution map,
