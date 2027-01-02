@@ -58,6 +58,10 @@ const (
 // outcomeNotSent is the outcome of a repository whose real page was never sent (D14).
 const outcomeNotSent rearm.RepositoryPropertiesOutcomeKind = "NOT_SENT"
 
+// outcomeUnknown is the outcome of a repository whose real page was sent and failed: the server may
+// or may not have written it (CPROP-59).
+const outcomeUnknown rearm.RepositoryPropertiesOutcomeKind = "UNKNOWN"
+
 // syncResult is the run's result in the JSON (3.7).
 type syncResult string
 
@@ -70,7 +74,9 @@ const (
 
 const syncGithubPropertiesLong = `Reads the custom property values of every repository of a GitHub organization
 (GET /orgs/{org}/properties/values) and replaces each registered repository's
-ORG_SYNC property set in ReARM. Run it from one scheduled job per organization.
+ORG_SYNC property set in ReARM. Run it from one scheduled job per GitHub
+organization: a run lists, and counts for the guard, only the sets stored
+under its own <host>/<org>/.
 
 The GitHub token is read from the environment variable GITHUB_TOKEN only. A
 fine-grained token needs the organization permission Custom properties: read
@@ -85,7 +91,7 @@ property patterns trust. Give the API key secret in REARM_APIKEY, never with
 A repository with no property value is sent with none, which clears its set. A
 repository missing from the read is never changed; it is listed so an
 organization admin can clear it in ReARM. A run that would clear more than 10
-sets, or more than 20% of the organization's, is refused unless
+sets, or more than 20% of those under <host>/<org>/, is refused unless
 --allow-mass-clear is given; so is an --include-key that matches no property.
 --dry-run writes nothing and prints what would change.
 
@@ -98,7 +104,8 @@ never from a public one.
 
 Exit codes: 0 when every repository was changed, unchanged or is not
 registered in ReARM; 1 on a GitHub or ReARM error, or when a repository was
-refused or not sent; 2 when the run was refused before anything was sent.`
+refused, not sent or may or may not have been written; 2 when the run was
+refused before anything was sent.`
 
 var (
 	syncGithubOrg      string
@@ -226,19 +233,22 @@ func sendPropertiesBatch(ctx context.Context, in *rearm.SetRepositoryPropertiesB
 
 // The JSON document of 3.7; field order as written.
 type syncJSON struct {
-	GithubOrg         string         `json:"githubOrg"`
-	DryRun            bool           `json:"dryRun"`
-	ObservedAt        string         `json:"observedAt"`
-	IncludeKeys       []string       `json:"includeKeys"`
-	AllowMassClear    bool           `json:"allowMassClear"`
-	Result            syncResult     `json:"result"`
-	Error             *string        `json:"error"`
-	Counts            syncCounts     `json:"counts"`
-	ClearedSets       int            `json:"clearedSets"`
-	OrganizationSets  int            `json:"organizationSets"`
-	MassClearExceeded bool           `json:"massClearExceeded"`
-	Repositories      []syncRepoJSON `json:"repositories"`
-	UnlistedVcsUris   []string       `json:"unlistedVcsUris"`
+	GithubOrg            string         `json:"githubOrg"`
+	DryRun               bool           `json:"dryRun"`
+	ObservedAt           string         `json:"observedAt"`
+	IncludeKeys          []string       `json:"includeKeys"`
+	AllowMassClear       bool           `json:"allowMassClear"`
+	Result               syncResult     `json:"result"`
+	Error                *string        `json:"error"`
+	Counts               syncCounts     `json:"counts"`
+	ClearedSets          int            `json:"clearedSets"`
+	ClearedSetsUnknown   int            `json:"clearedSetsUnknown"`
+	OrganizationSets     int            `json:"organizationSets"`
+	GithubOrgSets        int            `json:"githubOrgSets"`
+	MassClearExceeded    bool           `json:"massClearExceeded"`
+	Repositories         []syncRepoJSON `json:"repositories"`
+	UnlistedVcsUris      []string       `json:"unlistedVcsUris"`
+	OtherUnlistedVcsUris []string       `json:"otherUnlistedVcsUris"`
 }
 
 type syncCounts struct {
@@ -247,6 +257,7 @@ type syncCounts struct {
 	Unchanged            int `json:"unchanged"`
 	SkippedNotRegistered int `json:"skippedNotRegistered"`
 	Refused              int `json:"refused"`
+	Unknown              int `json:"unknown"`
 	NotSent              int `json:"notSent"`
 }
 
@@ -435,32 +446,46 @@ func (r *syncRun) run(ctx context.Context) int {
 			resolved[*oc.RepositoryUri] = name
 		}
 	}
-	unlisted := []string{}
+	// CPROP-59: only the stored uris under this run's host and owner are this job's; the others
+	// belong to another GitHub organization's job and leave the guard's base
+	scope := syncScopePrefix(o.GithubURL, o.GithubOrg)
+	unlisted, other := []string{}, []string{}
 	for _, u := range listed {
-		if _, named := resolved[u]; !named {
+		if _, named := resolved[u]; named {
+			continue
+		}
+		if inSyncScope(u, scope) {
 			unlisted = append(unlisted, u)
+		} else {
+			other = append(other, u)
 		}
 	}
 	sets := orgSets[0]
-	exceeded := massClearExceeded(cleared, sets)
+	scopeSets := sets - len(other)
+	if scopeSets < 0 {
+		scopeSets = 0
+	}
+	exceeded := massClearExceeded(cleared, scopeSets)
 
 	doc := syncJSON{
-		GithubOrg:         o.GithubOrg,
-		DryRun:            o.DryRun,
-		ObservedAt:        r.observedAt,
-		IncludeKeys:       append([]string{}, o.IncludeKeys...),
-		AllowMassClear:    o.AllowMassClear,
-		ClearedSets:       cleared,
-		OrganizationSets:  sets,
-		MassClearExceeded: exceeded,
-		UnlistedVcsUris:   unlisted,
+		GithubOrg:            o.GithubOrg,
+		DryRun:               o.DryRun,
+		ObservedAt:           r.observedAt,
+		IncludeKeys:          append([]string{}, o.IncludeKeys...),
+		AllowMassClear:       o.AllowMassClear,
+		ClearedSets:          cleared,
+		OrganizationSets:     sets,
+		GithubOrgSets:        scopeSets,
+		MassClearExceeded:    exceeded,
+		UnlistedVcsUris:      unlisted,
+		OtherUnlistedVcsUris: other,
 	}
 	dryOutcomes := flattenOutcomes(dryResults)
 
 	// the guard (D11)
 	if exceeded && !o.AllowMassClear {
-		guard := fmt.Sprintf("this run would clear %d of the organization's %d ORG_SYNC sets (more than 10, or more than 20%%); nothing was sent; pass --allow-mass-clear to clear them", cleared, sets)
-		r.fillRepositories(&doc, entries, dryOutcomes, dryOutcomes)
+		guard := fmt.Sprintf("this run would clear %d of the %d ORG_SYNC sets under %s (more than 10, or more than 20%%); nothing was sent; pass --allow-mass-clear to clear them", cleared, scopeSets, safeText(scope))
+		r.fillRepositories(&doc, entries, dryOutcomes, dryOutcomes, 0)
 		doc.Result = syncResultMassClearRefused
 		doc.Error = &guard
 		r.printJSON(doc)
@@ -474,7 +499,7 @@ func (r *syncRun) run(ctx context.Context) int {
 	}
 
 	if o.DryRun {
-		r.fillRepositories(&doc, entries, dryOutcomes, dryOutcomes)
+		r.fillRepositories(&doc, entries, dryOutcomes, dryOutcomes, 0)
 		return r.finish(doc, true, len(entries) == 0)
 	}
 
@@ -490,13 +515,18 @@ func (r *syncRun) run(ctx context.Context) int {
 			msg = "the answer's outcomes do not match the entries sent"
 		}
 		if msg != "" {
-			written := fmt.Sprintf("pages 1 to %d were written", k)
-			if k == 0 {
-				written = "no page was written"
+			// the page was sent: the server may have stored it, whatever the failure (CPROP-59)
+			fail := fmt.Sprintf("page %d of %d failed: %s; it may or may not have been written", k+1, len(pages), msg)
+			if k > 0 {
+				fail += fmt.Sprintf("; pages 1 to %d were written", k)
 			}
-			fail := fmt.Sprintf("page %d of %d failed: %s; %s, pages %d to %d were not sent; running again is safe", k+1, len(pages), msg, written, k+1, len(pages))
+			if k+1 < len(pages) {
+				fail += fmt.Sprintf("; pages %d to %d were not sent", k+2, len(pages))
+			}
+			fail += "; running again is safe"
 			doc.ClearedSets = realCleared
-			r.fillRepositories(&doc, entries, realOutcomes, dryOutcomes)
+			doc.ClearedSetsUnknown = dryResults[k].ClearedSets
+			r.fillRepositories(&doc, entries, realOutcomes, dryOutcomes, len(realOutcomes)+len(page))
 			doc.Result = syncResultFailed
 			doc.Error = &fail
 			r.printJSON(doc)
@@ -508,7 +538,7 @@ func (r *syncRun) run(ctx context.Context) int {
 		realOutcomes = append(realOutcomes, res.Outcomes...)
 	}
 	doc.ClearedSets = realCleared
-	r.fillRepositories(&doc, entries, realOutcomes, dryOutcomes)
+	r.fillRepositories(&doc, entries, realOutcomes, dryOutcomes, 0)
 	return r.finish(doc, false, len(entries) == 0)
 }
 
@@ -546,8 +576,14 @@ func (r *syncRun) summary(doc syncJSON, dry, emptyRead bool) {
 	}
 	c := doc.Counts
 	notSent := ""
+	if c.Unknown > 0 {
+		notSent += fmt.Sprintf(", %d may or may not have been written", c.Unknown)
+	}
+	if doc.ClearedSetsUnknown > 0 {
+		notSent += fmt.Sprintf(", %d more may or may not have been cleared", doc.ClearedSetsUnknown)
+	}
 	if c.NotSent > 0 {
-		notSent = fmt.Sprintf(", %d not sent", c.NotSent)
+		notSent += fmt.Sprintf(", %d not sent", c.NotSent)
 	}
 	r.line("%s%s: %d repositories read; %d changed, %d unchanged, %d not registered in ReARM, %d refused, %d cleared%s",
 		prefix, doc.GithubOrg, c.Read, c.Changed, c.Unchanged, c.SkippedNotRegistered, c.Refused, doc.ClearedSets, notSent)
@@ -571,11 +607,14 @@ func (r *syncRun) summary(doc syncJSON, dry, emptyRead bool) {
 			r.line("not in the read: %s", safeText(u))
 		}
 	}
+	if len(doc.OtherUnlistedVcsUris) > 0 {
+		r.line("%d more repositories hold an ORG_SYNC set in ReARM under another host or GitHub organization than %s; they are left to that organization's job and listed in otherUnlistedVcsUris", len(doc.OtherUnlistedVcsUris), safeText(syncScopePrefix(r.o.GithubURL, doc.GithubOrg)))
+	}
 }
 
-// fillRepositories writes the repositories and counts: outcomes[i] for entry i, NOT_SENT past the
-// end; repositoryUri of a NOT_SENT entry is the dry run's.
-func (r *syncRun) fillRepositories(doc *syncJSON, entries []syncEntry, outcomes, dry []*batchOutcome) {
+// fillRepositories writes the repositories and counts: outcomes[i] for entry i, UNKNOWN past the
+// end up to unknownEnd, NOT_SENT after; repositoryUri of an UNKNOWN or NOT_SENT entry is the dry run's.
+func (r *syncRun) fillRepositories(doc *syncJSON, entries []syncEntry, outcomes, dry []*batchOutcome, unknownEnd int) {
 	doc.Repositories = make([]syncRepoJSON, 0, len(entries))
 	doc.Counts = syncCounts{Read: len(entries)}
 	for i, e := range entries {
@@ -588,6 +627,9 @@ func (r *syncRun) fillRepositories(doc *syncJSON, entries []syncEntry, outcomes,
 			row.Outcome, row.Reason, row.RepositoryUri = outcomes[i].Outcome, outcomes[i].Reason, outcomes[i].RepositoryUri
 		} else {
 			row.Outcome = outcomeNotSent
+			if i < unknownEnd {
+				row.Outcome = outcomeUnknown
+			}
 			if i < len(dry) {
 				row.RepositoryUri = dry[i].RepositoryUri
 			}
@@ -601,6 +643,8 @@ func (r *syncRun) fillRepositories(doc *syncJSON, entries []syncEntry, outcomes,
 			doc.Counts.SkippedNotRegistered++
 		case rearm.RepositoryPropertiesOutcomeKindRefused:
 			doc.Counts.Refused++
+		case outcomeUnknown:
+			doc.Counts.Unknown++
 		case outcomeNotSent:
 			doc.Counts.NotSent++
 		}
@@ -749,4 +793,22 @@ func (r *syncRun) listingPass(ctx context.Context) ([]string, []int, bool) {
 		last := uris[len(uris)-1]
 		cursor = &last
 	}
+}
+
+// syncScopePrefix is "<host>/<org>/" in lower case: the stored uris this run's job owns (CPROP-59).
+func syncScopePrefix(githubURL, org string) string {
+	return strings.ToLower(vcsUriFor(githubURL, org) + "/")
+}
+
+// inSyncScope: the stored uri, in lower case and without an http or https scheme, starts with the
+// scope prefix. These are the forms ReARM matches a sent uri to (exact, https://, http://, case
+// folded); any other stored form is out of scope.
+func inSyncScope(storedUri, prefix string) bool {
+	u := strings.ToLower(storedUri)
+	if strings.HasPrefix(u, "https://") {
+		u = u[len("https://"):]
+	} else if strings.HasPrefix(u, "http://") {
+		u = u[len("http://"):]
+	}
+	return strings.HasPrefix(u, prefix)
 }
