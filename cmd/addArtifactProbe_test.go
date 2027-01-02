@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"strings"
 	"testing"
 
 	rearm "github.com/relizaio/rearm-client-go"
@@ -72,14 +71,53 @@ func TestAFailedSecondProbeUploadsNothing(t *testing.T) {
 	})
 	res := runImportChild(t, f.srv.URL, "addartifact", vexArgs(t), childOpts{})
 	wantExit(t, res, 1)
-	lines := res.stderrLines()
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], probeErrorPrefix) || !strings.HasSuffix(lines[0], "; nothing was uploaded") {
-		t.Errorf("want the probe error line, got %s", res)
+	const want = probeErrorPrefix + "rearm: request failed with status 500 (tried twice): internal error; nothing was uploaded"
+	if lines := res.stderrLines(); len(lines) != 1 || lines[0] != want {
+		t.Errorf("want only %q on stderr, got %s", want, res)
 	}
+	if res.stdout != "" {
+		t.Errorf("stdout must be empty: %s", res)
+	}
+	// The client gives each probe query one second try after a 5xx: the second probe goes out twice.
 	reqs, _ := f.recorded()
-	if len(reqs) != 2 || probeName(t, reqs[0]) != rearm.ImportSummaryTypeName || probeName(t, reqs[1]) != rearm.VexImportSummaryTypeName {
-		t.Errorf("want the two probes only, got %+v", reqs)
+	if len(reqs) != 3 || probeName(t, reqs[0]) != rearm.ImportSummaryTypeName || probeName(t, reqs[1]) != rearm.VexImportSummaryTypeName ||
+		probeName(t, reqs[2]) != rearm.VexImportSummaryTypeName {
+		t.Errorf("want the first probe once and the second twice, nothing else, got %+v", reqs)
 	}
+	for _, r := range reqs {
+		if r.OperationName != rearm.ImportSummaryProbeOperationName {
+			t.Errorf("want probes only, got %s", r.OperationName)
+		}
+	}
+}
+
+// A probe whose first answer is a brief server fault is tried once more; on a good second answer
+// the command goes on and uploads once (CPROP-57 T-5702).
+func TestABriefFaultOfTheSecondProbeIsTriedAgain(t *testing.T) {
+	answer := fakeAnswer{field: rearm.VexImportSummaryField, summaries: map[string]any{
+		"release/0": sum("statementsTotal", 2, "proposalsAutoAccepted", 2, "proposalsCreated", 0, "proposalsAutoRejected", 0,
+			"attestationsDeferred", 0, "statementsUnmatched", 0, "statementsErrored", 0, "errorMessages", []any{})}}
+	f := newFakeServer(t, func(n int, r recordedRequest) (int, string) {
+		if r.OperationName == rearm.ImportSummaryProbeOperationName {
+			if n == 1 {
+				return 503, "busy"
+			}
+			return answerProbe(t, r, probeTypes{VexImportSummary: vexSummaryFields})
+		}
+		return 200, dataBody(map[string]any{"addArtifactProgrammatic": answer.build(t, r)})
+	})
+	res := runImportChild(t, f.srv.URL, "addartifact", vexArgs(t), childOpts{})
+	wantExit(t, res, 0)
+	reqs, _ := f.recorded()
+	if len(reqs) != 4 || probeName(t, reqs[0]) != rearm.ImportSummaryTypeName || probeName(t, reqs[1]) != rearm.VexImportSummaryTypeName ||
+		probeName(t, reqs[2]) != rearm.VexImportSummaryTypeName || len(uploads(reqs)) != 1 || reqs[3].OperationName == rearm.ImportSummaryProbeOperationName {
+		t.Fatalf("want probes ImportSummary, VexImportSummary twice, then one upload, got %+v", reqs)
+	}
+	wantLines(t, res, []string{
+		`import VEX --artifacts[0] "v" artifact ` + detailUuid(1) + ": IMPORTED",
+		counts("2", "2", "0", "-", "0", "0", "0", "0", "-"),
+		passedOneOfOne,
+	})
 }
 
 // c5

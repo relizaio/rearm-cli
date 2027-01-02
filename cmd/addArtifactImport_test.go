@@ -351,9 +351,13 @@ func TestARefusedOrFailedUploadAddsItsLine(t *testing.T) {
 	res = runImportChild(t, f.srv.URL, "addartifact", addArtifactArgs("--artifacts", input), childOpts{})
 	wantExit(t, res, 1)
 	if res.stdout != "Error: rearm: request failed with status 502: bad gateway\n" {
-		t.Errorf("stdout must be as before: %s", res)
+		t.Errorf("stdout must be as before, with no second-try note: %s", res)
 	}
 	wantLines(t, res, []string{unknownUpload})
+	// The client never sends an upload again after a 5xx (CPROP-57 T-5703).
+	if reqs, _ := f.recorded(); len(reqs) != 2 || len(uploads(reqs)) != 1 {
+		t.Errorf("want the probe and one upload, got %+v", reqs)
+	}
 }
 
 // r15
