@@ -446,7 +446,10 @@ rearm agent enrollkey \
     --identity "agent@your-org.example"
 ```
 
-Required: `--agent`, `--format` (`SSH` or `GPG`), `--pubkey-file`. The
+Required: `--agent`, `--format` (`SSH` or `GPG`), `--pubkey-file`. Give
+it the public key: for SSH the file that ends with `.pub`, for GPG a file
+made with `gpg --armor --export`. The command checks the file before it
+sends it and refuses a private key or a file that is not plain text. The
 org is **not** a flag — it is always the org the calling key resolves
 to, so there is nothing to pass (and nothing to get wrong). The
 fingerprint is derived locally from the pubkey via `ssh-keygen` /

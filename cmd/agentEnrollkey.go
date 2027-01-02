@@ -16,8 +16,8 @@ import (
 )
 
 // Enrols a public key against an existing Agent so the verifier can
-// match commit signatures back to that agent. The corresponding
-// committer-side enrolment lives in `rearm committer enrollkey`.
+// match commit signatures back to that agent. The keys of a
+// committer are enrolled on the page of the committer.
 //
 // Fingerprint is derived from the local --pubkey-file:
 //
@@ -26,6 +26,24 @@ import (
 //
 // The user can override with --fingerprint when the local tool is
 // not available (e.g. CI shipping a pre-computed value).
+
+// The words that tools write around a private key, and never around a
+// public one.
+var privateKeyMarks = []string{
+	"PRIVATE KEY-----",      // OpenSSH, PEM and PKCS#8
+	"PGP PRIVATE KEY BLOCK", // gpg --armor --export-secret-keys
+	"PRIVATE KEY ----",      // SSH2
+	"PuTTY-User-Key-File-",  // PuTTY
+}
+
+const (
+	privateKeyRefusal = "holds a private key. Nothing was sent. You can keep the key pair if the private key" +
+		" was never sent or printed before."
+	notPlainTextRefusal = "is not plain text. Nothing was sent."
+	publicKeyAdvice     = "Give --pubkey-file the path of the public key: for SSH the file that ends with .pub" +
+		" (ssh-keygen -y -f <key file> prints it), for GPG a file made with gpg --armor --output <file>" +
+		" --export <key id>. Agents: see rearm agent orientation --section signing-key."
+)
 
 var (
 	enrollAgentUuid   string
@@ -54,14 +72,37 @@ allowed_signers principal the verifier will check against
 			fmt.Fprintln(os.Stderr, "--agent, --format, and --pubkey-file are required")
 			os.Exit(1)
 		}
+		// The options first, before the file is opened.
+		refusePrivateKey("--pubkey-file", enrollPubkeyFile)
+		refusePrivateKey("--fingerprint", enrollFingerprint)
+		refusePrivateKey("--identity", enrollKeyIdentity)
 		pubKey, err := os.ReadFile(enrollPubkeyFile)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Failed to read pubkey file: %v\n", err)
 			os.Exit(1)
 		}
+		refusePrivateKey("--pubkey-file", string(pubKey))
+		if bytes.IndexByte(pubKey, 0) >= 0 {
+			refuseKeyInput("--pubkey-file", notPlainTextRefusal)
+		}
 		runEnrollkey(enrollAgentUuid, enrollKeyFormat,
 			enrollPubkeyFile, string(pubKey), enrollFingerprint, enrollKeyIdentity)
 	},
+}
+
+// refusePrivateKey ends the command when the text holds a private key.
+func refusePrivateKey(option, text string) {
+	for _, mark := range privateKeyMarks {
+		if strings.Contains(text, mark) {
+			refuseKeyInput(option, privateKeyRefusal)
+		}
+	}
+}
+
+// refuseKeyInput names the option and never prints its value.
+func refuseKeyInput(option, reason string) {
+	fmt.Fprintf(os.Stderr, "Error: %s %s %s\n", option, reason, publicKeyAdvice)
+	os.Exit(1)
 }
 
 func runEnrollkey(ownerUuid, format, pubkeyFile, pubKey, fingerprint, identity string) {
