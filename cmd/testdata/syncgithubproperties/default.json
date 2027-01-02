@@ -1,0 +1,9 @@
+[
+  {"repository_id": 102, "repository_name": "web", "repository_full_name": "acme/web",
+   "properties": [{"property_name": "team", "value": "web"}]},
+  {"repository_id": 101, "repository_name": "api", "repository_full_name": "acme/api",
+   "properties": [{"property_name": "team", "value": "core"}, {"property_name": "lang", "value": ["java", "ts"]}]},
+  {"repository_id": 103, "repository_name": "old", "repository_full_name": "acme/old", "properties": []},
+  {"repository_id": 104, "repository_name": "gone", "repository_full_name": "acme/gone",
+   "properties": [{"property_name": "team", "value": null}]}
+]

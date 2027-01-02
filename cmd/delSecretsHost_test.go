@@ -227,8 +227,9 @@ func TestDelSecretsAsksAgainOnlyForTheMissingField(t *testing.T) {
 			1, "Error: " + delSecretsEFieldMessage + "; Not authorized\n", false, "", 1},
 		{"the repeat fails", []delSecretsAnswer{errs(delSecretsEField), errs(msg("Wrong deliverable"))},
 			2, "Error: Wrong deliverable\n", false, "", 1},
-		{"HTTP 500", []delSecretsAnswer{{status: 500, body: "gateway"}},
-			1, "Error: ", true, "", 1},
+		// The client tries the query once more after a 5xx; a 5xx never asks again without registryHost.
+		{"HTTP 500", []delSecretsAnswer{{status: 500, body: "gateway"}, {status: 500, body: "gateway"}},
+			2, "Error: rearm: request failed with status 500 (tried twice)", true, "", 1},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
@@ -240,6 +241,37 @@ func TestDelSecretsAsksAgainOnlyForTheMissingField(t *testing.T) {
 				return
 			}
 			delSecretsWant(t, res, reqs, r.nReqs, r.stdout, r.stderr, r.exit)
+		})
+	}
+}
+
+// A brief server fault on the secrets query (CPROP-57 T-5705): the client sends the same query once
+// more; a lasting fault prints the error once and no secrets, a recovered one prints the secrets once;
+// neither asks again without registryHost nor writes a note.
+func TestDelSecretsBriefServerFault(t *testing.T) {
+	cases := []struct {
+		name    string
+		answers []delSecretsAnswer
+		stdout  string
+		exit    int
+	}{
+		{"lasting", []delSecretsAnswer{{status: 500, body: "gateway"}, {status: 500, body: "gateway"}},
+			"Error: rearm: request failed with status 500 (tried twice): gateway\n", 1},
+		{"recovered", []delSecretsAnswer{{status: 503, body: "busy"}, delSecretsOK(delSecretsAHost)},
+			delSecretsStdoutHost, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, reqs := delSecretsRun(t, c.answers...)
+			delSecretsWant(t, res, reqs, 2, c.stdout, "", c.exit)
+			for _, r := range reqs {
+				if r.OperationName != "DeliverableDownloadSecrets" {
+					t.Fatalf("want only DeliverableDownloadSecrets, got %s", r.OperationName)
+				}
+			}
+			if a, b := delSecretsVariables(t, reqs[0]), delSecretsVariables(t, reqs[1]); !reflect.DeepEqual(a, b) {
+				t.Fatalf("the second try must send the same variables: %v, %v", a, b)
+			}
 		})
 	}
 }
