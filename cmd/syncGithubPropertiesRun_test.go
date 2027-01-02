@@ -4,6 +4,7 @@ package cmd
 // design CPROP-4 round 5 section 4.4).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -58,14 +59,14 @@ func defaultDoc() syncJSON {
 	return syncJSON{
 		GithubOrg: "acme", ObservedAt: syncTestObservedAt, IncludeKeys: []string{}, Result: syncResultOK,
 		Counts:      syncCounts{Read: 4, Changed: 2, Unchanged: 1, SkippedNotRegistered: 1},
-		ClearedSets: 1, OrganizationSets: 50,
+		ClearedSets: 1, OrganizationSets: 50, GithubOrgSets: 50,
 		Repositories: []syncRepoJSON{
 			row("acme/api", 101, kChanged, "", "github.com/acme/api", kv{"team", "core"}, kv{"lang", "java"}, kv{"lang", "ts"}),
 			row("acme/gone", 104, kChanged, "", "github.com/acme/gone"),
 			row("acme/old", 103, kSkipped, "", ""),
 			row("acme/web", 102, kUnchanged, "", "github.com/acme/web", kv{"team", "web"}),
 		},
-		UnlistedVcsUris: []string{},
+		UnlistedVcsUris: []string{}, OtherUnlistedVcsUris: []string{},
 	}
 }
 
@@ -113,7 +114,7 @@ func TestSyncEmptyRead(t *testing.T) {
 		t.Fatalf("entries not sent as []: %s", raw)
 	}
 	compareDoc(t, out.doc(t), syncJSON{GithubOrg: "acme", ObservedAt: syncTestObservedAt, IncludeKeys: []string{}, Result: syncResultOK,
-		OrganizationSets: 50, Repositories: []syncRepoJSON{}, UnlistedVcsUris: []string{"github.com/acme/x"}})
+		OrganizationSets: 50, GithubOrgSets: 50, Repositories: []syncRepoJSON{}, UnlistedVcsUris: []string{"github.com/acme/x"}, OtherUnlistedVcsUris: []string{}})
 	compareLines(t, out.lines(), []string{
 		p("GitHub returned no repository for acme"),
 		p("acme: 0 repositories read; 0 changed, 0 unchanged, 0 not registered in ReARM, 0 refused, 0 cleared"),
@@ -268,10 +269,10 @@ func TestSyncGuardOnTheTotal(t *testing.T) {
 		t.Fatalf("%d calls", len(rf.recorded()))
 	}
 	d := out.doc(t)
-	guard := "this run would clear 11 of the organization's 100 ORG_SYNC sets (more than 10, or more than 20%); nothing was sent; pass --allow-mass-clear to clear them"
+	guard := "this run would clear 11 of the 100 ORG_SYNC sets under github.com/acme/ (more than 10, or more than 20%); nothing was sent; pass --allow-mass-clear to clear them"
 	want := syncJSON{GithubOrg: "acme", ObservedAt: syncTestObservedAt, IncludeKeys: []string{}, Result: syncResultMassClearRefused,
-		Error: &guard, Counts: syncCounts{Read: 103, Changed: 11, Unchanged: 92}, ClearedSets: 11, OrganizationSets: 100,
-		MassClearExceeded: true, UnlistedVcsUris: []string{}}
+		Error: &guard, Counts: syncCounts{Read: 103, Changed: 11, Unchanged: 92}, ClearedSets: 11, OrganizationSets: 100, GithubOrgSets: 100,
+		MassClearExceeded: true, UnlistedVcsUris: []string{}, OtherUnlistedVcsUris: []string{}}
 	for i := 0; i < 103; i++ {
 		if i <= 3 || (i >= 50 && i <= 53) || i >= 100 {
 			want.Repositories = append(want.Repositories, row(numberedName(i), int64(1000+i), kChanged, "", numberedUri(i)))
@@ -377,37 +378,152 @@ func realFailWorld(t *testing.T, failCall int, err error) syncOutcome {
 	return runSync(t, syncTestOpts(gh), gh, rf)
 }
 
-// T-423
+// T-423, CPROP-59: a GraphQL error on the last real page: that page may or may not have been
+// written, the pages before it were
 func TestSyncRealPageFailure(t *testing.T) {
 	out := realFailWorld(t, 6, rearm.GraphQLErrors{{Message: massClearMessage}})
 	if out.exit != 1 || len(out.rf.recorded()) != 7 {
 		t.Fatalf("%s", out)
 	}
 	d := out.doc(t)
-	fail := "page 3 of 3 failed: " + massClearMessage + "; pages 1 to 2 were written, pages 3 to 3 were not sent; running again is safe"
+	fail := "page 3 of 3 failed: " + massClearMessage + "; it may or may not have been written; pages 1 to 2 were written; running again is safe"
 	if d.Result != syncResultFailed || d.Error == nil || *d.Error != fail {
 		t.Fatalf("%s", out)
 	}
-	if d.Counts != (syncCounts{Read: 120, Changed: 4, Unchanged: 96, NotSent: 20}) || d.ClearedSets != 4 {
-		t.Fatalf("counts %+v cleared %d", d.Counts, d.ClearedSets)
+	if d.Counts != (syncCounts{Read: 120, Changed: 4, Unchanged: 96, Unknown: 20}) || d.ClearedSets != 4 || d.ClearedSetsUnknown != 2 {
+		t.Fatalf("counts %+v cleared %d unknown %d", d.Counts, d.ClearedSets, d.ClearedSetsUnknown)
 	}
 	for i, r := range d.Repositories {
-		if (i >= 100) != (r.Outcome == outcomeNotSent) || r.RepositoryUri == nil || *r.RepositoryUri != numberedUri(i) {
+		if (i >= 100) != (r.Outcome == outcomeUnknown) || r.RepositoryUri == nil || *r.RepositoryUri != numberedUri(i) {
 			t.Fatalf("repository %d: %+v", i, r)
 		}
 	}
 	compareLines(t, out.lines(), []string{p(fail),
-		p("acme: 120 repositories read; 4 changed, 96 unchanged, 0 not registered in ReARM, 0 refused, 4 cleared, 20 not sent")})
+		p("acme: 120 repositories read; 4 changed, 96 unchanged, 0 not registered in ReARM, 0 refused, 4 cleared, 20 may or may not have been written, 2 more may or may not have been cleared")})
 }
 
-// T-424
+// T-424, CPROP-59: the first real page fails after it was sent (the fake recorded it): it may or
+// may not have been written, only pages 2 and 3 were not sent
 func TestSyncFirstRealPageFails(t *testing.T) {
 	out := realFailWorld(t, 4, errors.New(`Post "http://rearm/api/programmatic/graphql": connection reset by peer`))
 	d := out.doc(t)
-	fail := `page 1 of 3 failed: Post "http://rearm/api/programmatic/graphql": connection reset by peer; no page was written, pages 1 to 3 were not sent; running again is safe`
-	if out.exit != 1 || d.Counts.NotSent != 120 || d.Error == nil || *d.Error != fail || out.lines()[0] != p(fail) {
+	fail := `page 1 of 3 failed: Post "http://rearm/api/programmatic/graphql": connection reset by peer; it may or may not have been written; pages 2 to 3 were not sent; running again is safe`
+	if out.exit != 1 || d.Error == nil || *d.Error != fail || out.lines()[0] != p(fail) {
 		t.Fatalf("%s", out)
 	}
+	if calls := out.rf.recorded(); len(calls) != 5 || *calls[4].DryRun {
+		t.Fatalf("the first real page was not sent once: %d calls", len(calls))
+	}
+	if d.Counts != (syncCounts{Read: 120, Unknown: 50, NotSent: 70}) || d.ClearedSets != 0 || d.ClearedSetsUnknown != 2 {
+		t.Fatalf("counts %+v cleared %d unknown %d", d.Counts, d.ClearedSets, d.ClearedSetsUnknown)
+	}
+	for i, r := range d.Repositories {
+		want := outcomeNotSent
+		if i < 50 {
+			want = outcomeUnknown
+		}
+		if r.Outcome != want || r.RepositoryUri == nil || *r.RepositoryUri != numberedUri(i) {
+			t.Fatalf("repository %d: %+v", i, r)
+		}
+	}
+	compareLines(t, out.lines(), []string{p(fail),
+		p("acme: 120 repositories read; 0 changed, 0 unchanged, 0 not registered in ReARM, 0 refused, 0 cleared, 50 may or may not have been written, 2 more may or may not have been cleared, 70 not sent")})
+}
+
+// CPROP-59: every failure of a sent real page reads the same, whatever the page and the failure
+func TestSyncSentPageFailureClass(t *testing.T) {
+	reset := errors.New("connection reset by peer")
+	cases := []struct {
+		name     string
+		failCall int
+		err      error
+		override bool // the answer arrives but its outcomes do not match
+		msg      string
+		tail     string
+		counts   syncCounts
+		cleared  int
+		unknownC int
+	}{
+		{"middle page, 503", 5, &rearm.StatusError{StatusCode: 503}, false, (&rearm.StatusError{StatusCode: 503}).Error(),
+			"; pages 1 to 1 were written; pages 3 to 3 were not sent", syncCounts{Read: 120, Changed: 2, Unchanged: 48, Unknown: 50, NotSent: 20}, 2, 2},
+		{"first page, deadline", 4, context.DeadlineExceeded, false, "context deadline exceeded",
+			"; pages 2 to 3 were not sent", syncCounts{Read: 120, Unknown: 50, NotSent: 70}, 0, 2},
+		{"first page, 429 after three waits", -1, &rearm.StatusError{StatusCode: 429, RetryAfter: time.Second}, false, (&rearm.StatusError{StatusCode: 429, RetryAfter: time.Second}).Error(),
+			"; pages 2 to 3 were not sent", syncCounts{Read: 120, Unknown: 50, NotSent: 70}, 0, 2},
+		{"last page, outcomes do not match", 6, nil, true, "the answer's outcomes do not match the entries sent",
+			"; pages 1 to 2 were written", syncCounts{Read: 120, Changed: 4, Unchanged: 96, Unknown: 20}, 4, 2},
+		{"middle page, reset", 5, reset, false, "connection reset by peer",
+			"; pages 1 to 1 were written; pages 3 to 3 were not sent", syncCounts{Read: 120, Changed: 2, Unchanged: 48, Unknown: 50, NotSent: 20}, 2, 2},
+	}
+	for _, c := range cases {
+		var out syncOutcome
+		switch {
+		case c.override:
+			empty := func(i int) bool { return i%50 < 2 }
+			gh, rf := numberedWorld(t, 120, func(i int) []ghProp {
+				if empty(i) {
+					return []ghProp{}
+				}
+				return []ghProp{{"team", "t"}}
+			})
+			rf.orgSets = 100
+			for i := 0; i < 120; i++ {
+				rf.repos[numberedUri(i)] = stored{outcome: kUnchanged, uri: numberedUri(i)}
+				if empty(i) {
+					rf.repos[numberedUri(i)] = stored{outcome: kChanged, uri: numberedUri(i), cleared: true}
+				}
+			}
+			rf.override = func(n int, in recordedBatch) (*batchResult, error, bool) {
+				if n == c.failCall {
+					res := rf.answer(in)
+					res.Outcomes = res.Outcomes[1:]
+					return res, nil, true
+				}
+				return nil, nil, false
+			}
+			out = runSync(t, syncTestOpts(gh), gh, rf)
+		case c.failCall < 0:
+			empty := func(i int) bool { return i%50 < 2 }
+			gh, rf := numberedWorld(t, 120, func(i int) []ghProp {
+				if empty(i) {
+					return []ghProp{}
+				}
+				return []ghProp{{"team", "t"}}
+			})
+			rf.orgSets = 100
+			for i := 0; i < 120; i++ {
+				rf.repos[numberedUri(i)] = stored{outcome: kUnchanged, uri: numberedUri(i)}
+				if empty(i) {
+					rf.repos[numberedUri(i)] = stored{outcome: kChanged, uri: numberedUri(i), cleared: true}
+				}
+			}
+			rf.override = func(n int, in recordedBatch) (*batchResult, error, bool) {
+				if n >= 4 {
+					return nil, c.err, true
+				}
+				return nil, nil, false
+			}
+			out = runSync(t, syncTestOpts(gh), gh, rf)
+		default:
+			out = realFailWorld(t, c.failCall, c.err)
+		}
+		d := out.doc(t)
+		fail := fmt.Sprintf("page %d of 3 failed: %s; it may or may not have been written%s; running again is safe", syncFailPage(c.failCall), c.msg, c.tail)
+		if out.exit != 1 || d.Result != syncResultFailed || d.Error == nil || *d.Error != fail || out.lines()[len(out.lines())-2] != p(fail) {
+			t.Errorf("%s: want %q\n%s", c.name, fail, out)
+			continue
+		}
+		if d.Counts != c.counts || d.ClearedSets != c.cleared || d.ClearedSetsUnknown != c.unknownC {
+			t.Errorf("%s: counts %+v cleared %d unknown %d", c.name, d.Counts, d.ClearedSets, d.ClearedSetsUnknown)
+		}
+	}
+}
+
+func syncFailPage(failCall int) int {
+	if failCall < 0 {
+		return 1
+	}
+	return failCall - 3
 }
 
 // T-425
@@ -517,12 +633,12 @@ func TestSyncRefusedEntry(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 	compareDoc(t, out.doc(t), syncJSON{GithubOrg: "acme", ObservedAt: syncTestObservedAt, IncludeKeys: []string{}, Result: syncResultRefusedEntries,
-		Counts: syncCounts{Read: 3, Changed: 1, Unchanged: 1, Refused: 1}, OrganizationSets: 50,
+		Counts: syncCounts{Read: 3, Changed: 1, Unchanged: 1, Refused: 1}, OrganizationSets: 50, GithubOrgSets: 50,
 		Repositories: []syncRepoJSON{
 			row("acme/api", 1, kRefused, reason, "", kv{"team", "x"}),
 			row("acme/b", 2, kChanged, "", "github.com/acme/b", kv{"team", "y"}),
 			row("acme/c", 3, kUnchanged, "", "github.com/acme/c"),
-		}, UnlistedVcsUris: []string{}})
+		}, UnlistedVcsUris: []string{}, OtherUnlistedVcsUris: []string{}})
 	compareLines(t, out.lines(), []string{
 		p("acme: 3 repositories read; 1 changed, 1 unchanged, 0 not registered in ReARM, 1 refused, 0 cleared"),
 		p("refused acme/api: " + reason),
@@ -966,5 +1082,65 @@ func TestSyncContractChecks(t *testing.T) {
 			t.Errorf("%s: %s", c.name, out)
 		}
 		assertNoRealCall(t, c.name, out)
+	}
+}
+
+// CPROP-59: the not-in-the-read list keeps only the stored uris under github.com/acme/ (any letter
+// case, with or without an http or https scheme); the others go to otherUnlistedVcsUris and leave
+// the guard's base
+func TestSyncUnlistedScopedToTheGithubOrg(t *testing.T) {
+	in := []string{"github.com/acme/u1", "https://GitHub.com/ACME/u2", "http://github.com/acme/u3", "github.com/Acme/u4"}
+	out := []string{"github.com/acme-two/x", "github.com/beta/y", "ghe.example.com/acme/z", "git@github.com:acme/u5.git", "github.com/acme", "xgithub.com/acme/u6"}
+	listing := sortedCopy(append(append([]string{"github.com/acme/api", "github.com/acme/gone", "github.com/acme/web"}, in...), out...))
+	gh, rf := listingWorld(t, listing)
+	res := runSync(t, syncTestOpts(gh), gh, rf)
+	d := res.doc(t)
+	var wantIn, wantOut []string
+	for _, u := range listing {
+		for _, w := range in {
+			if u == w {
+				wantIn = append(wantIn, u)
+			}
+		}
+		for _, w := range out {
+			if u == w {
+				wantOut = append(wantOut, u)
+			}
+		}
+	}
+	if res.exit != 0 || !reflect.DeepEqual(d.UnlistedVcsUris, wantIn) || !reflect.DeepEqual(d.OtherUnlistedVcsUris, wantOut) ||
+		d.OrganizationSets != 50 || d.GithubOrgSets != 44 {
+		t.Fatalf("in %q out %q sets %d/%d\n%s", d.UnlistedVcsUris, d.OtherUnlistedVcsUris, d.GithubOrgSets, d.OrganizationSets, res)
+	}
+	lines := res.lines()
+	want := []string{p("4 repositories hold an ORG_SYNC set in ReARM and were not in the read (deleted, renamed, transferred or not visible to the token); they are left as they are:")}
+	for _, u := range wantIn {
+		want = append(want, p("not in the read: "+u))
+	}
+	want = append(want, p("6 more repositories hold an ORG_SYNC set in ReARM under another host or GitHub organization than github.com/acme/; they are left to that organization's job and listed in otherUnlistedVcsUris"))
+	compareLines(t, lines[1:], want)
+}
+
+// CPROP-59: the share guard counts the sets under github.com/acme/ only: 8 clears of 40 sets pass
+// (T-421); with one of the 40 under another organization (8 of 39) they are refused
+func TestSyncGuardBaseIsTheGithubOrg(t *testing.T) {
+	for _, c := range []struct{ other, exit int }{{0, 0}, {1, 2}, {10, 2}} {
+		gh, rf := numberedWorld(t, 9, func(i int) []ghProp {
+			if i < 8 {
+				return []ghProp{}
+			}
+			return []ghProp{{"team", "t"}}
+		})
+		rf.orgSets = 40
+		for i := 0; i < 8; i++ {
+			rf.repos[numberedUri(i)] = stored{outcome: kChanged, uri: numberedUri(i), cleared: true}
+		}
+		for i := 0; i < c.other; i++ {
+			rf.listing = append(rf.listing, fmt.Sprintf("github.com/beta/o%02d", i))
+		}
+		out := runSync(t, syncTestOpts(gh), gh, rf)
+		if out.exit != c.exit || out.doc(t).GithubOrgSets != 40-c.other {
+			t.Errorf("%d other: %s", c.other, out)
+		}
 	}
 }

@@ -288,7 +288,7 @@ func TestSyncChildFlagsAreCommandLineOnly(t *testing.T) {
 		{"allow-mass-clear", "REARM_ALLOW_MASS_CLEAR=true", "allow-mass-clear: true\n", func(api string) []string { return withOrg(api) },
 			func(t *testing.T) (*fakeGitHub, *fakeReARM) { gh, rf, _ := guardWorld(t, nil); return gh, rf },
 			func(t *testing.T, how string, res childResult, gh *fakeGitHub, rf *fakeReARM) {
-				guard := p("this run would clear 11 of the organization's 100 ORG_SYNC sets (more than 10, or more than 20%); nothing was sent; pass --allow-mass-clear to clear them")
+				guard := p("this run would clear 11 of the 100 ORG_SYNC sets under github.com/acme/ (more than 10, or more than 20%); nothing was sent; pass --allow-mass-clear to clear them")
 				if res.exit != 2 || !strings.HasPrefix(res.stderr, guard+"\n") {
 					t.Errorf("allow-mass-clear %s: %s", how, res)
 				}
@@ -417,7 +417,9 @@ func TestSyncChildOutputAndHelp(t *testing.T) {
 	help := runSyncChild(t, nil, nil, []string{"syncgithubproperties", "--help"}, syncChildOpts{})
 	const long = `Reads the custom property values of every repository of a GitHub organization
 (GET /orgs/{org}/properties/values) and replaces each registered repository's
-ORG_SYNC property set in ReARM. Run it from one scheduled job per organization.
+ORG_SYNC property set in ReARM. Run it from one scheduled job per GitHub
+organization: a run lists, and counts for the guard, only the sets stored
+under its own <host>/<org>/.
 
 The GitHub token is read from the environment variable GITHUB_TOKEN only. A
 fine-grained token needs the organization permission Custom properties: read
@@ -432,7 +434,7 @@ property patterns trust. Give the API key secret in REARM_APIKEY, never with
 A repository with no property value is sent with none, which clears its set. A
 repository missing from the read is never changed; it is listed so an
 organization admin can clear it in ReARM. A run that would clear more than 10
-sets, or more than 20% of the organization's, is refused unless
+sets, or more than 20% of those under <host>/<org>/, is refused unless
 --allow-mass-clear is given; so is an --include-key that matches no property.
 --dry-run writes nothing and prints what would change.
 
@@ -445,7 +447,8 @@ never from a public one.
 
 Exit codes: 0 when every repository was changed, unchanged or is not
 registered in ReARM; 1 on a GitHub or ReARM error, or when a repository was
-refused or not sent; 2 when the run was refused before anything was sent.`
+refused, not sent or may or may not have been written; 2 when the run was
+refused before anything was sent.`
 	if help.exit != 0 || !strings.HasPrefix(help.stdout, long+"\n\nUsage:") {
 		t.Fatalf("help:\n%s", help)
 	}
@@ -456,4 +459,57 @@ refused or not sent; 2 when the run was refused before anything was sent.`
 	if n := strings.Count(help.stdout, "REARM_APIKEY"); n != 1 {
 		t.Fatalf("help names REARM_APIKEY %d times", n)
 	}
+}
+
+// CPROP-59: the fake server stores the first real page (the fake records it) and then drops the
+// connection without an answer; a 503 after storing it, likewise. The page may or may not have been
+// written, it is sent once (client-go never sends a mutation again), and the run exits 1.
+func TestSyncChildRealPageStoredAnswerDropped(t *testing.T) {
+	for _, status := range []int{0, 503} {
+		gh, rf := defaultWorld(t)
+		rs := newFakeReARMServer(t, rf)
+		inner := rs.srv.Config.Handler
+		rs.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == rearm.TokenPath || !strings.Contains(peekBody(r), `"dryRun":false`) {
+				inner.ServeHTTP(w, r)
+				return
+			}
+			inner.ServeHTTP(httptest.NewRecorder(), r) // stored, answer thrown away
+			if status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		})
+		res := runSyncChild(t, gh, rs, []string{"syncgithubproperties", "--github-org", "acme", "--github-api-url", gh.srv.URL}, syncChildOpts{})
+		real := 0
+		for _, c := range rf.recorded() {
+			if !*c.DryRun {
+				real++
+			}
+		}
+		var doc syncJSON
+		_ = json.Unmarshal([]byte(res.stdout), &doc)
+		lines := strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")
+		if res.exit != 1 || real != 1 || doc.Result != syncResultFailed || doc.Error == nil ||
+			!strings.HasPrefix(*doc.Error, "page 1 of 1 failed: ") || !strings.HasSuffix(*doc.Error, "; it may or may not have been written; running again is safe") ||
+			doc.Counts != (syncCounts{Read: 4, Unknown: 4}) || doc.ClearedSets != 0 || doc.ClearedSetsUnknown != 1 || lines[0] != p(*doc.Error) {
+			t.Fatalf("status %d: %d real calls\n%s", status, real, res)
+		}
+		for _, r := range doc.Repositories {
+			if r.Outcome != outcomeUnknown {
+				t.Fatalf("status %d: %+v", status, r)
+			}
+		}
+	}
+}
+
+// peekBody reads the request body and puts it back.
+func peekBody(r *http.Request) string {
+	b, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	return string(b)
 }
